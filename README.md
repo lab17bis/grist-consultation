@@ -49,12 +49,14 @@ Chaque consultation se règle dans son onglet *Gérer* : titre, question, prése
 | Table | Colonnes |
 | --- | --- |
 | `Consultations` | `Titre`, `Question`, `Description`, `Mode` (choix), `Phase` (choix), `Echeance` (date), `Resultats` (choix), `Points` et `Max_par_proposition` (entiers, vote par points), `Config_decision` |
-| `Propositions` | `Consultation` (référence), `Titre`, `Description`, `Type` (choix), `Auteur`, `Structure`, `Lien`, `Image` (adresse d'une image), `Illustration` (pièce jointe), `Statut` (choix), `Suite` (explication de la suite donnée), `Masquee` (case à cocher), vos champs supplémentaires éventuels (une colonne chacun), `Deposee_par` et `Deposee_le` (remplis par Grist à la création) |
+| `Propositions` | `Consultation` (référence), `Titre`, `Description`, `Type` (choix), `Auteur`, `Structure`, `Lien`, `Image` (adresse d'une image), `Illustration` (pièce jointe), `Statut` (choix), `Suite` (explication de la suite donnée), `Masquee` (case à cocher), `Sans_vote` (case à cocher), vos champs supplémentaires éventuels (une colonne chacun), `Deposee_par` et `Deposee_le` (remplis par Grist à la création) |
 | `Criteres` | `Consultation` (référence), `Nom`, `Description`, `Poids` (nombre) |
 | `Votes` | `Consultation`, `Proposition`, `Critere` (références), `Valeur` (nombre), `Votant` et `Vote_le` (remplis par Grist à la création : `user.Email` et `NOW()`) |
 | `Votants` | `Email` et `Nom` (remplis par Grist à la création) |
 
 Les modes, étapes et visibilités sont utilisés par le code : ne les renommez pas. Pour retirer une proposition sans la supprimer (doublon, hors sujet), cochez `Masquee`.
+
+**Montrer sans soumettre au vote.** Dans une même consultation, certaines propositions peuvent être affichées sans être votables : cochez `Sans_vote` dans la table Propositions, ou décochez la proposition dans l'onglet *Gérer* de la consultation (rubrique *Propositions soumises au vote*). Une proposition sans vote garde sa fiche, son statut et sa suite ; elle porte le badge « Sans vote », n'a pas de bouton de vote, n'entre ni dans le classement ni dans les points, et un filtre *Vote* permet d'afficher les unes ou les autres. La colonne vide ou absente veut dire « soumise au vote ». Avec le contrôle du vote (codes, formulaire public), la formule de validité refuse aussi tout vote reçu pour une proposition sans vote : cliquez sur *Mettre à jour le contrôle du vote* (Réglages) pour l'appliquer à un document déjà installé.
 
 ## Le reprendre et l'adapter
 
@@ -209,7 +211,7 @@ Paramètres de l'adresse : `public=1&doc=<lien>&table=Consultations`. La table `
 
 L'onglet **Publication** construit le lien d'une page publique : collez le lien du document Grist partagé en lecture publique (*Partager › Accès public : Lecteur*), puis copiez ou ouvrez le lien obtenu. La page est en lecture seule, sans compte, et n'écrit jamais dans le document. L'option `integre=1` retire l'en-tête et le pied de page pour intégrer la page dans un autre site ou dans le [portail](https://github.com/lab17bis/grist-portail).
 
-Ce que la page publique montre : les consultations, les propositions non masquées (la case `Masquee` les retire) avec leur statut et leur suite, et les résultats selon le réglage de chaque consultation. Avec *Après avoir voté*, les résultats n'apparaissent qu'à la clôture, car la page ne sait pas qui a voté. Elle ne montre ni la table `Votants`, ni les codes ; chaque votant y devient un numéro.
+Ce que la page publique montre : les consultations, les propositions non masquées (la case `Masquee` les retire) avec leur statut et leur suite (celles marquées `Sans_vote` sans bouton de vote), et les résultats selon le réglage de chaque consultation. Avec *Après avoir voté*, les résultats n'apparaissent qu'à la clôture, car la page ne sait pas qui a voté. Elle ne montre ni la table `Votants`, ni les codes ; chaque votant y devient un numéro.
 
 Le partage en lecture publique rend lisibles **toutes** les tables du document, pas seulement celles que la page affiche. Pour masquer une table ou une colonne au public, utilisez les règles d'accès de Grist, par exemple avec la condition `not user.IsLoggedIn` (lecture refusée). La page tolère une table masquée. Testez en navigation privée avant de diffuser le lien.
 

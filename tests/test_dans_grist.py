@@ -209,6 +209,7 @@ with sync_playwright() as p:
     pg, f = ouvrir(b, 8781, m5, erreurs)
     f.get_by_role('button', name='Créer les tables avec un exemple fictif').click(); f.locator('.gd-cartes').first.wait_for()
     doc = mock(pg)['tables']; pg.close()
+    doc['Propositions']['colonnes'].pop('Sans_vote', None)
     doc['Votes']['colonnes']['Code'] = {'type': 'Text'}
     doc['Votes']['colonnes']['Bulletin'] = {'type': 'Int', 'isFormula': True, 'formula': 'ancienne'}
     doc['Votes']['colonnes']['Valide'] = {'type': 'Bool', 'isFormula': True, 'formula': 'x'}
@@ -220,6 +221,7 @@ with sync_playwright() as p:
     f.locator('#vc-niveau').wait_for()
     d = mock(pg)['tables']
     verifier('mise à jour : Bulletin devient du texte avec la nouvelle formule, sans perdre les colonnes', d['Votes']['colonnes']['Bulletin']['type'] == 'Text' and 'Codes_vote' in d['Votes']['colonnes']['Bulletin']['formula'] and 'Courriel' in d['Votes']['colonnes'])
+    verifier('mise à jour : la colonne Sans_vote est ajoutée et la validité des votes la lit', 'Sans_vote' in d['Propositions']['colonnes'] and 'Sans_vote' in d['Votes']['colonnes']['Valide']['formula'])
     pg.close()
     verifier('aucune erreur JavaScript', not erreurs)
     if erreurs: print(erreurs)

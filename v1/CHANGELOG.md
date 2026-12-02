@@ -2,6 +2,16 @@
 
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
+
+## 2026-12-02 (propositions sans vote)
+- Une consultation peut afficher des propositions sans les soumettre au vote : case `Sans_vote` dans la table Propositions (colonne ajoutée par « Ajouter les colonnes manquantes »), ou case à décocher dans l'onglet Gérer.
+- Une proposition sans vote garde sa fiche, son statut et sa suite ; elle porte le badge « Sans vote », n'a ni bouton de vote ni lien de vote public, et n'entre ni dans le classement ni dans les points. Nouveau filtre « Vote » (toutes, soumises au vote, sans vote).
+- Contrôle du vote : la formule de validité refuse les votes reçus pour une proposition sans vote. À appliquer avec « Mettre à jour le contrôle du vote » dans un document déjà installé ; l'outil ajoute alors la colonne si elle manque.
+- Colonne absente ou vide : la proposition reste soumise au vote, rien ne change pour les documents existants.
+
+## 2026-11-28 (fichier commun des données)
+- `commun/donnees.js` mis à jour (identique dans grist-management, grist-reunion et grist-consultation) : sait remplacer les règles d'une version précédente d'un outil qui le demande et mettre à jour un attribut d'utilisateur. Rien ne change pour cet outil : ses règles restent reconnues comme avant.
+
 ## 2026-11-28 (fichier partagé des données)
 - Fichier partagé `commun/donnees.js` mis à jour (identique dans grist-management, grist-reunion et grist-consultation) : il sait poser un attribut d'utilisateur (par exemple la fiche de la personne connectée) avec les règles d'accès proposées. Rien ne change pour cet outil.
 
