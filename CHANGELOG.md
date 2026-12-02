@@ -3,6 +3,11 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-02 (propositions masquées, contrôle du vote renforcé)
+- Les propositions masquées (case `Masquee`) restent cachées par défaut. Quand Grist en envoie au widget, une case « Afficher les propositions masquées (n) » les rend visibles avec un badge « Masquée », sans bouton de vote ; elles n'entrent jamais dans le classement ni les points. La page publique ne les montre jamais, même par l'adresse de leur fiche.
+- Qui reçoit les propositions masquées dépend des règles d'accès de Grist : réservez-les à un rôle (propriétaires, éditeurs, une équipe de modération) par une règle sur la table Propositions. Sans règle, toute personne qui lit le document les reçoit et voit la case.
+- Un vote n'est compté que si sa colonne `Valide` vaut exactement vrai : une formule en erreur (colonne `Sans_vote` absente après une mise à jour partielle) ne valide plus aucun vote. Formules vérifiées dans le moteur de formules de Grist (tests/test_formule_validite.py).
+
 ## 2026-12-02 (propositions sans vote)
 - Une consultation peut afficher des propositions sans les soumettre au vote : case `Sans_vote` dans la table Propositions (colonne ajoutée par « Ajouter les colonnes manquantes »), ou case à décocher dans l'onglet Gérer.
 - Une proposition sans vote garde sa fiche, son statut et sa suite ; elle porte le badge « Sans vote », n'a ni bouton de vote ni lien de vote public, et n'entre ni dans le classement ni dans les points. Nouveau filtre « Vote » (toutes, soumises au vote, sans vote).

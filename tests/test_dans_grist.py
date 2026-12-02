@@ -86,11 +86,12 @@ with sync_playwright() as p:
         'Code': {'type': 'Text'}, 'Bulletin': {'type': 'Text', 'isFormula': True, 'formula': 'x'}, 'Valide': {'type': 'Bool', 'isFormula': True, 'formula': 'x'}}, 'lignes': [
         {'id': 1, 'Consultation': cid, 'Proposition': pids[0], 'Valeur': 1, 'Code': 'AAAABBBB', 'Bulletin': 'c:1', 'Valide': True, 'Votant': 'directeur@exemple.fr'},
         {'id': 2, 'Consultation': cid, 'Proposition': pids[0], 'Valeur': 1, 'Code': 'AAAABBBB', 'Bulletin': 'c:1', 'Valide': False},
-        {'id': 3, 'Consultation': cid, 'Proposition': pids[0], 'Valeur': 1, 'Code': '', 'Bulletin': '', 'Valide': False, 'Votant': 'directeur@exemple.fr'}]}
+        {'id': 3, 'Consultation': cid, 'Proposition': pids[0], 'Valeur': 1, 'Code': '', 'Bulletin': '', 'Valide': False, 'Votant': 'directeur@exemple.fr'},
+        {'id': 4, 'Consultation': cid, 'Proposition': pids[0], 'Valeur': 1, 'Code': 'ZZZZZZZZ', 'Bulletin': 'c:9', 'Valide': ['E', 'AttributeError']}]}
     pg, f = ouvrir(b, 8781, dict(m4, tables=doc), erreurs)
     f.locator('.gd-cartes').first.wait_for(); pg.wait_for_timeout(300)
     texte = f.locator('body').inner_text()
-    verifier('votes publics : 2 participants (1 compte avec deux votes + 1 code) ; envoi invalide et Votant écrit par le formulaire ignorés', '2 participants' in texte)
+    verifier('votes publics : 2 participants (1 compte avec deux votes + 1 code) ; envoi invalide, formule en erreur et Votant écrit par le formulaire ignorés', '2 participants' in texte)
     f.locator('.gd-cartes a').first.click(); f.locator('.cl-barre').first.wait_for(); pg.wait_for_timeout(200)
     f.get_by_role('link', name='Résultats et suites').first.click() if f.get_by_role('link', name='Résultats et suites').count() else f.get_by_role('button', name='Résultats et suites').first.click()
     pg.wait_for_timeout(400)

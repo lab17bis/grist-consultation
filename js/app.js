@@ -189,12 +189,12 @@
     data.Votes = (data.Votes || []).filter(function (v) {
       var compte = !!v.Votant && !/^anon@/i.test(v.Votant);
       // Bulletin rempli : Grist a reconnu le votant (compte, code ou courriel) et décide seul si le vote compte.
-      if (v.Bulletin || v.Code) return !!v.Valide;
+      if (v.Bulletin || v.Code) return v.Valide === true;
       if (controle && !compte) return false;
       return true;
     });
     // Votes du formulaire public : seuls ceux que Grist a validés comptent ; la colonne Votant n'y est jamais lue.
-    data.VotesPublics = (data.Votes_publics || []).filter(function (v) { return v.Bulletin && v.Valide; }).map(function (v) {
+    data.VotesPublics = (data.Votes_publics || []).filter(function (v) { return v.Bulletin && v.Valide === true; }).map(function (v) {
       return { id: 'p' + v.id, Consultation: v.Consultation, Proposition: v.Proposition, Critere: v.Critere, Valeur: v.Valeur, Bulletin: v.Bulletin, Valide: true, publique: true };
     });
     // Clé du participant : le bulletin (pseudonyme calculé par Grist) quand il existe, sinon le compte.
@@ -632,16 +632,18 @@
     var extrait = String(p.Description || '');
     if (extrait.length > 180) extrait = extrait.slice(0, 177).replace(/\s+\S*$/, '') + '…';
     return '<article class="gd-prop">' + blocImage(p, 'gd-prop__image') +
-      '<div class="gd-prop__corps"><ul class="fr-badges-group gd-prop__badges"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (!soumise(p) && voteOuvert(c) ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
+      '<div class="gd-prop__corps"><ul class="fr-badges-group gd-prop__badges"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (p.Masquee ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) && voteOuvert(c) && !p.Masquee ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
       '<h2 class="fr-h6 gd-prop__titre"><a href="#/c/' + c.id + '/p/' + p.id + '">' + esc(p.Titre || 'Sans titre') + '</a></h2>' +
       (auteur ? '<p class="gd-meta">' + esc(auteur) + '</p>' : '') +
       (extrait ? '<p class="fr-text--sm gd-prop__extrait">' + esc(extrait) + '</p>' : '') + '</div>' +
-      '<div class="gd-prop__pied">' + controleVote(c, p, r) + lienVoteCarte(c, p) + (r ? '<span class="gd-score">' + esc(scoreTexte(c, r)) + '</span>' : '') + '</div></article>';
+      '<div class="gd-prop__pied">' + (p.Masquee ? '' : controleVote(c, p, r) + lienVoteCarte(c, p)) + (r ? '<span class="gd-score">' + esc(scoreTexte(c, r)) + '</span>' : '') + '</div></article>';
   }
 
   function vuePropositions(c) {
     var f = etat.filtres[c.id] = etat.filtres[c.id] || {};
-    var props = propositionsDe(c.id);
+    // Propositions masquées : seules celles que Grist envoie au widget (règles d'accès) peuvent être affichées, sur demande. Jamais en page publique.
+    var masquees = PUBLIC ? [] : propositionsDe(c.id, true).filter(function (p) { return p.Masquee; });
+    var props = propositionsDe(c.id).concat(f.masq ? masquees : []);
     var res = resultatsVisibles(c) ? resultats(c) : [], rang = {};
     res.forEach(function (r) { rang[r.p.id] = r; });
     var types = L.types.filter(function (t) { return props.some(function (p) { return (p.Type || L.types[0]) === t; }); });
@@ -671,11 +673,12 @@
       '<div class="fr-input-group"><label class="fr-label" for="f-q">Rechercher</label><input class="fr-input" type="search" id="f-q" value="' + esc(f.q || '') + '" data-filtre="q" data-c="' + c.id + '"></div>' +
       (types.length > 1 ? select('f-type', 'Type', f.type || '', types, { vide: 'Tous les types', attrs: 'data-filtre="type" data-c="' + c.id + '"' }) : '') +
       select('f-statut', 'Suite donnée', f.statut || '', L.statuts, { vide: 'Toutes', attrs: 'data-filtre="statut" data-c="' + c.id + '"' }) +
-      (props.some(function (p) { return !soumise(p); }) ? '<div class="fr-select-group"><label class="fr-label" for="f-vote">Vote</label><select class="fr-select" id="f-vote" data-filtre="vote" data-c="' + c.id + '">' +
+      (props.some(function (p) { return !soumise(p) && !p.Masquee; }) ? '<div class="fr-select-group"><label class="fr-label" for="f-vote">Vote</label><select class="fr-select" id="f-vote" data-filtre="vote" data-c="' + c.id + '">' +
         [['', 'Toutes'], ['oui', 'Soumises au vote'], ['non', 'Sans vote']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === (f.vote || '') ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' : '') +
       '<div class="fr-select-group"><label class="fr-label" for="f-tri">Ordre</label><select class="fr-select" id="f-tri" data-filtre="tri" data-c="' + c.id + '">' +
       tris.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === tri ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></div>' +
       (voteOuvert(c) && moi ? '<div class="fr-checkbox-group gd-case"><input type="checkbox" id="f-mes" data-filtre="mes" data-c="' + c.id + '"' + (f.mes ? ' checked' : '') + '><label class="fr-label" for="f-mes">Seulement mes votes</label></div>' : '') +
+      (masquees.length ? '<div class="fr-checkbox-group gd-case"><input type="checkbox" id="f-masq" data-filtre="masq" data-c="' + c.id + '"' + (f.masq ? ' checked' : '') + '><label class="fr-label" for="f-masq">Afficher les propositions masquées (' + masquees.length + ')</label></div>' : '') +
       '</div>' +
       '<p class="gd-meta" aria-live="polite">' + pluriel(liste.length, 'proposition') + (liste.length !== props.length ? ' sur ' + props.length : '') + '</p>';
     if (!props.length) return h + '<p>Aucune proposition pour l\'instant.' + (depotOuvert(c) && !lectureSeule ? ' <a href="#/c/' + c.id + '/deposer">Déposez la première</a>.' : '') + '</p>';
@@ -686,7 +689,7 @@
 
   function vueProposition(cid, pid) {
     var c = consultation(cid), p = (idx.Propositions || {})[pid];
-    if (!c || !p || num(p.Consultation) !== cid) return filAriane([['Consultations', '#/'], ['Introuvable', '']]) + '<p>Cette proposition n\'existe plus.</p>';
+    if (!c || !p || num(p.Consultation) !== cid || (p.Masquee && PUBLIC)) return filAriane([['Consultations', '#/'], ['Introuvable', '']]) + '<p>Cette proposition n\'existe plus.</p>';
     if (!DEMO) { try { grist.setCursorPos({ rowId: pid }); } catch (e) { /* liaison facultative */ } }
     var res = resultatsVisibles(c) ? resultats(c) : [], r = res.filter(function (x) { return x.p.id === pid; })[0];
     var rangN = r ? res.indexOf(r) + 1 : 0;
@@ -698,7 +701,7 @@
     var lien = adresse(p.Lien);
     var h = filAriane([['Consultations', '#/'], [c.Titre || 'Consultation', '#/c/' + c.id], [p.Titre || 'Proposition', '']]) + blocAlerte() +
       '<div class="gd-fiche"><div class="gd-fiche__principal">' +
-      '<ul class="fr-badges-group"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (!soumise(p) ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
+      '<ul class="fr-badges-group"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (p.Masquee ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
       '<h1 class="fr-h3">' + esc(p.Titre || 'Sans titre') + '</h1>' + blocImage(p, 'gd-fiche__image') +
       (p.Description ? '<div class="gd-texte">' + texteMultiligne(p.Description) + '</div>' : '') +
       (lien ? '<p><a class="fr-link fr-icon-external-link-line fr-link--icon-right" href="' + esc(lien) + '" target="_blank" rel="noopener" title="' + esc(p.Lien) + ' - nouvelle fenêtre">En savoir plus</a></p>' : '') +
@@ -706,8 +709,9 @@
       '</div><aside class="gd-fiche__cote">' +
       (infos.length ? '<dl class="gd-infos">' + infos.map(function (i) { return '<dt>' + esc(i[0]) + '</dt><dd>' + esc(i[1]) + '</dd>'; }).join('') + '</dl>' : '') +
       (PUBLIC ? appelVote(c, p) : '') +
-      (voteOuvert(c) && !soumise(p) ? '<p class="fr-text--sm gd-meta">Cette proposition n\'est pas soumise au vote.</p>' : '') +
-      (voteOuvert(c) && !lectureSeule && soumise(p) ? '<h2 class="fr-h6">Votre vote</h2><p class="fr-text--sm">' + esc(AIDE_MODE[c.Mode] || AIDE_MODE.Soutien) + '</p>' + controleVote(c, p, r, true) : '') +
+      (p.Masquee ? '<p class="fr-text--sm gd-meta">Cette proposition est masquée : les participants ne la voient pas et elle ne reçoit aucun vote.</p>' : '') +
+      (voteOuvert(c) && !soumise(p) && !p.Masquee ? '<p class="fr-text--sm gd-meta">Cette proposition n\'est pas soumise au vote.</p>' : '') +
+      (voteOuvert(c) && !lectureSeule && soumise(p) && !p.Masquee ? '<h2 class="fr-h6">Votre vote</h2><p class="fr-text--sm">' + esc(AIDE_MODE[c.Mode] || AIDE_MODE.Soutien) + '</p>' + controleVote(c, p, r, true) : '') +
       (r ? '<h2 class="fr-h6 fr-mt-3w">Résultat</h2><p><strong>' + esc(scoreTexte(c, r)) + '</strong>' + (rangN ? ' · ' + rangN + '<sup>e</sup> sur ' + res.length : '') + '<br><span class="gd-meta">' + pluriel(r.votants, 'participant') + '</span></p>' +
         (r.details.length > 1 ? '<ul class="gd-criteres">' + r.details.map(function (d) { return '<li>' + esc(d.nom) + ' : ' + (d.moyenne === null ? '–' : arrondi(d.moyenne, 1).toLocaleString('fr-FR')) + '</li>'; }).join('') + '</ul>' : '') : '') +
       '</aside></div><p class="fr-mt-4w"><a class="fr-link fr-icon-arrow-left-line fr-link--icon-left" href="#/c/' + c.id + '">Retour aux propositions</a></p>';
