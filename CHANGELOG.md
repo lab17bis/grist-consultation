@@ -3,6 +3,11 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-02 (passerelles entre outils)
+- Passerelle vers grist-projet : bouton « Lancer un projet » sur une proposition retenue ou en cours (onglet Résultats et suites) ; le projet garde un lien vers la proposition (colonne `Projets.Proposition`).
+- Réglages › Données : colonnes de lien vers l'annuaire `Propositions.Auteur_fiche`, `Propositions.Structure_fiche` et `Votants.Personne_fiche` (par l'adresse), sans rien changer au vote.
+- Rien ne change sans grist-projet ni annuaire dans le document.
+
 ## 2026-12-02 (propositions masquées, contrôle du vote renforcé)
 - Les propositions masquées (case `Masquee`) restent cachées par défaut. Quand Grist en envoie au widget, une case « Afficher les propositions masquées (n) » les rend visibles avec un badge « Masquée », sans bouton de vote ; elles n'entrent jamais dans le classement ni les points. La page publique ne les montre jamais, même par l'adresse de leur fiche.
 - Qui reçoit les propositions masquées dépend des règles d'accès de Grist : réservez-les à un rôle (propriétaires, éditeurs, une équipe de modération) par une règle sur la table Propositions. Sans règle, toute personne qui lit le document les reçoit et voit la case.

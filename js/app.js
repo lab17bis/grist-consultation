@@ -176,6 +176,9 @@
     lectures.push(grist.docApi.fetchTable(TABLE_PUBLICS).then(function (c) { data.Votes_publics = lignesDepuisColonnes(c); }).catch(function () { data.Votes_publics = []; }));
     lectures.push(PUBLIC ? Promise.resolve().then(function () { data.Codes_vote = []; }) :
       grist.docApi.fetchTable(TABLE_CODES).then(function (c) { data.Codes_vote = lignesDepuisColonnes(c); }).catch(function () { data.Codes_vote = []; }));
+    // Projets de grist-projet (table Projets, facultative) : une proposition retenue peut y devenir un projet. Jamais lue par la page publique.
+    lectures.push(PUBLIC ? Promise.resolve().then(function () { data.Projets = []; }) :
+      grist.docApi.fetchTable('Projets').then(function (c) { data.Projets = lignesDepuisColonnes(c); }).catch(function () { data.Projets = []; }));
     return Promise.all([config].concat(lectures)).then(function () { normaliserVotes(); });
   }
 
@@ -773,6 +776,50 @@
       return (i + 1) + '. ' + r.p.Titre + ' – ' + scoreTexte(c, r) + (r.p.Statut && r.p.Statut !== L.statuts[0] ? ' – ' + r.p.Statut : '') + (r.p.Suite ? '\n   Suite : ' + r.p.Suite : '');
     })).join('\n');
   }
+  // Passerelle vers grist-projet : une proposition retenue (ou en cours) devient un projet de la banque des projets.
+  // Le projet garde un lien vers la proposition (colonne Projets.Proposition, ajoutée au premier lancement).
+  // Sans grist-projet dans le document, rien n'apparaît.
+  function passerelleProjet() { return !DEMO && !PUBLIC && !!colonne('Projets', 'Titre'); }
+  function projetDe(p) {
+    if (!colonne('Projets', 'Proposition')) return null;
+    return (data.Projets || []).filter(function (x) { return num(x.Proposition) === p.id; })[0] || null;
+  }
+  function boutonProjet(p) {
+    if (!passerelleProjet()) return '';
+    var pr = projetDe(p);
+    if (pr) return '<p class="fr-text--sm fr-mb-0"><span class="fr-badge fr-badge--sm fr-badge--info fr-badge--no-icon">Projet lancé : ' + esc(pr.Titre) + '</span></p>';
+    if (L.statuts.indexOf(p.Statut) < 2 || L.statuts.indexOf(p.Statut) > 3) return '';
+    return '<button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary fr-icon-arrow-right-line fr-btn--icon-left" data-lancer-projet="' + p.id + '">Lancer un projet</button>';
+  }
+  function choixDe(t, c) {
+    var x = colonne(t, c);
+    try { return (JSON.parse((x && x.widgetOptions) || '{}').choices) || []; } catch (e) { return []; }
+  }
+  function lancerProjet(pid) {
+    var p = idx.Propositions[pid];
+    if (!p || projetDe(p)) return;
+    var champs = { Titre: String(p.Titre || '').trim() };
+    if (colonne('Projets', 'Resume')) champs.Resume = String(p.Description || '').trim();
+    var origine = choixDe('Projets', 'Origine').filter(function (o) { return /consultation|id[ée]e|participati/i.test(o); })[0];
+    if (origine) champs.Origine = origine;
+    var avant = colonne('Projets', 'Proposition') ? Promise.resolve() :
+      grist.docApi.applyUserActions([['AddColumn', 'Projets', 'Proposition', { type: 'Ref:Propositions', label: 'Proposition' }]]).then(afficherTitreProposition);
+    avant.then(function () {
+      champs.Proposition = pid;
+      return executer([['AddRecord', 'Projets', null, champs]], 'Projet « ' + champs.Titre + ' » créé dans la banque des projets. Complétez-le dans le suivi de projets (porteurs, phase, plan d\'action).');
+    }).catch(function (err) {
+      etat.alerte = { type: 'error', texte: 'Création du projet refusée par Grist. Vérifiez vos droits sur la table Projets. (' + ((err && err.message) || err) + ')' };
+      rendre();
+    });
+  }
+  // La colonne Projets.Proposition affiche le titre de la proposition plutôt que son numéro.
+  function afficherTitreProposition() {
+    return Promise.all([grist.docApi.fetchTable('_grist_Tables'), grist.docApi.fetchTable('_grist_Tables_column')]).then(function (m) {
+      meta.tables = lignesDepuisColonnes(m[0]); meta.colonnes = lignesDepuisColonnes(m[1]);
+      var c = colonne('Projets', 'Proposition'), v = colonne('Propositions', 'Titre');
+      return c && v ? grist.docApi.applyUserActions([['ModifyColumn', 'Projets', 'Proposition', { visibleCol: v.id }], ['SetDisplayFormula', 'Projets', null, c.id, '$Proposition.Titre']]) : null;
+    }).catch(function () { return null; });
+  }
   function vueSuites(c, liste, visibles) {
     if (lectureSeule) return '';
     return '<section class="gd-ecran"><h2 class="fr-h5 fr-mt-4w">Suites données</h2><p class="fr-text--sm">Indiquez ce qu\'il advient de chaque proposition : l\'équipe le voit sur la proposition. ' +
@@ -782,7 +829,7 @@
         return '<form class="gd-suite-ligne" data-form="suite" data-p="' + p.id + '"><p class="gd-suite-ligne__titre"><strong>' + esc(p.Titre) + '</strong></p><div class="gd-suite-ligne__champs">' +
           select('s-statut-' + p.id, 'Suite', b.Statut !== undefined ? b.Statut : (p.Statut || L.statuts[0]), L.statuts, { cle: cle, champ: 'Statut' }) +
           champ('s-texte-' + p.id, 'Explication pour l\'équipe', b.Suite !== undefined ? b.Suite : (p.Suite || ''), { cle: cle, champ: 'Suite', multiligne: true, lignes: 2 }) +
-          '<button type="submit" class="fr-btn fr-btn--sm fr-btn--secondary">Enregistrer<span class="fr-sr-only"> la suite de ' + esc(p.Titre) + '</span></button></div></form>';
+          '<button type="submit" class="fr-btn fr-btn--sm fr-btn--secondary">Enregistrer<span class="fr-sr-only"> la suite de ' + esc(p.Titre) + '</span></button></div>' + boutonProjet(p) + '</form>';
       }).join('') + '</section>';
   }
 
@@ -1257,7 +1304,8 @@
   // Rien n'est modifié sans un clic d'un propriétaire.
   var PARTAGE = [['Votants', 'aucun : séparée de Personnes à dessein', 'liste des personnes qui ont voté ; la page publique ne la lit jamais (secret du vote)'],
     ['Votes', 'aucun', 'votes et soutiens faits dans Grist, au nom du compte (protégés par les règles d\'accès)'],
-    [TABLE_PUBLICS, 'grist-questionnaire (formulaire de vote public branché sur cette table)', 'votes envoyés par le formulaire public, reconnus par code ou courriel']];
+    [TABLE_PUBLICS, 'grist-questionnaire (formulaire de vote public branché sur cette table)', 'votes envoyés par le formulaire public, reconnus par code ou courriel'],
+    ['Projets', 'grist-projet (banque des projets)', 'facultative : une proposition retenue peut y devenir un projet (bouton « Lancer un projet » dans Résultats et suites)']];
   var REGLES_ACCES = [
     { table: 'Votes', cols: '*', formule: 'user.Access != OWNER and newRec.Votant != user.Email', droits: '-CU',
       memo: 'Un vote est enregistré au nom de la personne connectée', effet: 'un vote est toujours enregistré au nom de la personne connectée' },
@@ -1281,8 +1329,13 @@
     memo: 'Les votants et les codes ne sont pas lisibles sans compte', effet: 'l\'adresse des votants, les codes et les courriels saisis ne sont pas lisibles sans compte (document public) ; la page publique compte les votes par leur numéro' };
   function reglesAcces() { return REGLES_ACCES.concat(controleAJour() ? [REGLE_VOTANT] : []); }
   var NOTE_REGLES = 'Un formulaire Grist publié peut écrire toutes les colonnes de sa table, sans tenir compte des règles d\'accès : publiez le formulaire de vote sur <code>' + TABLE_PUBLICS + '</code>, jamais sur <code>Votes</code>. Ne masquez jamais les colonnes <code>Bulletin</code> ni <code>Valide</code> : l\'outil en a besoin pour compter les votes. Après la pose des règles, testez un vote en navigation privée.';
+  // Colonnes de lien facultatives vers l'annuaire (grist-annuaire, grist-projet) : le texte saisi est gardé.
+  var LIENS = window.DonneesLab && DonneesLab.lienStructure ? [
+    DonneesLab.lienPersonne('Propositions', 'Auteur', 'relie l\'auteur déclaré de la proposition à sa fiche'),
+    DonneesLab.lienStructure('Propositions', 'Structure', 'relie la structure déclarée de la proposition à sa fiche (par son nom ou son sigle)'),
+    DonneesLab.lienEmail('Votants', 'Email', 'Personne_fiche', 'relie chaque votant à sa fiche de l\'annuaire par son adresse : participation par structure, sans rien changer au vote')] : [];
   var aclDonnees = null;
-  function optionsDonnees() { return { demo: DEMO, tables: TABLES.concat([TABLE_CODES, TABLE_PUBLICS].filter(tableExiste)), partage: PARTAGE, regles: reglesAcces(), noteRegles: NOTE_REGLES }; }
+  function optionsDonnees() { return { demo: DEMO, tables: TABLES.concat([TABLE_CODES, TABLE_PUBLICS].filter(tableExiste)), partage: PARTAGE, regles: reglesAcces(), noteRegles: NOTE_REGLES, liens: LIENS }; }
   function rendreDonnees(zone) {
     if (!window.DonneesLab) { zone.innerHTML = ''; return; }
     if (!DEMO && !aclDonnees) DonneesLab.lire().then(function (a) { aclDonnees = a; if (configLab) configLab.rafraichir('donnees'); });
@@ -1293,9 +1346,10 @@
       var b = e.target.closest('[data-donnees]');
       if (!b || b.disabled) return;
       b.disabled = true;
-      DonneesLab.installerRegles(aclDonnees, meta, reglesAcces()).then(function (n) {
+      var regles = b.getAttribute('data-donnees') === 'regles';
+      (regles ? DonneesLab.installerRegles(aclDonnees, meta, reglesAcces()) : DonneesLab.ajouterLiens(meta, LIENS).then(function (n) { return charger().then(function () { return n; }); })).then(function (n) {
         aclDonnees = null;
-        if (configLab) configLab.message('success', n + ' règle(s) d\'accès installée(s). Grist recharge le document.');
+        if (configLab) configLab.message('success', regles ? n + ' règle(s) d\'accès installée(s). Grist recharge le document.' : n + ' colonne(s) de lien ajoutée(s).');
         if (configLab) configLab.rafraichir('donnees');
       }).catch(function (err) {
         b.disabled = false;
@@ -1528,6 +1582,7 @@
     if (a === 'annuler-reglages') { brouillonReglages = null; location.hash = '#/'; return; }
     if (a === 'annuler-suppression') { etat.suppression = null; rendre(); return; }
     if (a === 'completer-colonnes') { el.disabled = true; completerColonnes(); return; }
+    if (el.hasAttribute('data-lancer-projet')) { el.disabled = true; lancerProjet(num(el.getAttribute('data-lancer-projet'))); return; }
     if (el.hasAttribute('data-installer')) { el.disabled = true; installer(el.getAttribute('data-installer') === 'exemple'); return; }
     if (el.hasAttribute('data-soutenir') && c) { voter(c, num(el.getAttribute('data-soutenir')), 'soutien'); return; }
     if (el.hasAttribute('data-choisir') && c) { voter(c, num(el.getAttribute('data-choisir')), 'choix'); return; }
