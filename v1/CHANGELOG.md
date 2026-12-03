@@ -4,6 +4,7 @@ Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans ret
 
 
 ## 2026-12-03 (un seul menu pour voter)
+- Un seul lien de formulaire pour toutes les consultations : à chaque ouverture du widget (personne pouvant modifier le document), les questions Code et Courriel du questionnaire de vote sont recalculées d'après le niveau de chaque consultation. Une consultation ajoutée, renommée ou changée de niveau est prise en compte sans rien refaire ; le lien publié et les réglages faits dans l'éditeur ne bougent pas. La liste des propositions reste filtrée à chaque ouverture du lien (calcul au moment du clic).
 - Correction : le questionnaire de vote étant commun à toutes les consultations, il est mis à jour à chaque choix de niveau (avant, choisir un code pour une deuxième consultation n'ajoutait pas la question du code). Une vue d'ensemble liste la façon de voter de chaque consultation.
 - Réglages : nouvel onglet *Votes*. Un menu « Les personnes votent » par consultation (sans identification, adresse électronique, code commun, code personnel, compte Grist) met tout en place : contrôle du vote, niveau, formulaire de vote. Il ne reste que la copie du lien du formulaire publié.
 - L'onglet rappelle les deux formulaires possibles, chacun avec sa table : dépôt (`Propositions`) et vote (`Votes_publics`).

@@ -209,7 +209,32 @@
     }
   }
 
-  function charger() { return (DEMO ? chargerDemo() : chargerGrist()).then(indexer).then(function () { if (!DEMO && !PUBLIC) gelerVotesPublics(); }); }
+  function charger() { return (DEMO ? chargerDemo() : chargerGrist()).then(indexer).then(function () { if (!DEMO && !PUBLIC) { gelerVotesPublics(); resynchroniserQuestionnaireVote(); } }); }
+  // Le formulaire de vote est unique : ses questions Code et Courriel dépendent du niveau de chaque consultation.
+  // Une consultation ajoutée ou un niveau changé met donc le questionnaire à jour tout seul (sans toucher au lien publié).
+  var syncVoteEnCours = false;
+  function resynchroniserQuestionnaireVote() {
+    if (syncVoteEnCours || !tableExiste(TABLE_PUBLICS) || !colonne(TABLE_PUBLICS, 'Config_questionnaire') || !colonne('Consultations', 'Identification') || !formulaireVotePublie()) return;
+    var actuelle; try { actuelle = JSON.parse(colonne(TABLE_PUBLICS, 'Config_questionnaire').description || ''); } catch (e) { return; }
+    if (!actuelle || !actuelle.etapes) return;
+    var lien = (actuelle.publication && actuelle.publication.lienGrist) || '';
+    var attendue = configQuestionnaireVote(lien);
+    // Seules les questions Code et Courriel sont recalculées : le reste du questionnaire (réglages faits dans l'éditeur) n'est pas touché.
+    var GERES = ['q_code', 'q_mail'];
+    function gerees(c) { return c.etapes[0].elements.filter(function (e) { return GERES.indexOf(e.id) >= 0; }); }
+    var voulues = gerees(attendue), presentes = gerees(actuelle);
+    if (JSON.stringify(voulues.map(function (e) { return [e.id, e.condition]; })) === JSON.stringify(presentes.map(function (e) { return [e.id, e.condition]; }))) return;
+    var copie = JSON.parse(JSON.stringify(actuelle)), els = copie.etapes[0].elements;
+    GERES.forEach(function (id) {
+      var v = voulues.filter(function (e) { return e.id === id; })[0], i = els.map(function (e) { return e.id; }).indexOf(id);
+      if (v && i >= 0) els[i].condition = v.condition; else if (v) els.push(v); else if (i >= 0) els.splice(i, 1);
+    });
+    copie.majLe = attendue.majLe;
+    syncVoteEnCours = true;
+    grist.docApi.applyUserActions([['ModifyColumn', TABLE_PUBLICS, 'Config_questionnaire', { description: JSON.stringify(copie) }]])
+      .catch(function () { /* lecture seule : une personne propriétaire le fera */ })
+      .then(function () { syncVoteEnCours = false; });
+  }
   // Gel des votes publics : quand le vote d'une consultation est fermé (échéance passée, phase changée), l'outil note
   // le numéro du dernier vote public reçu ; Grist ignore ensuite tout vote public plus récent, même si sa date a été
   // falsifiée. Rouvrir le vote retire le gel. Écrit par toute personne qui peut modifier les consultations ; sans droit, rien.
