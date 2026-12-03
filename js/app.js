@@ -1011,7 +1011,7 @@
     }
   }
   function codeAffiche(c) { return String(c || '').replace(/^(.{4})(.+)$/, '$1-$2'); }
-  var vc = { consultation: 0, message: null, zone: null };
+  var vc = { consultation: 0, message: null, zone: null, etapeLien: false };
   // Lien de vote personnel : le lien du formulaire, avec le code déjà rempli (paramètre pre_Code, lu par grist-questionnaire).
   function lienPersonnel(c, code) {
     var u = lienVote(c);
@@ -1053,6 +1053,7 @@
   // Questionnaire de vote : consultation et proposition préremplies par le lien, valeur du vote, code ou courriel selon le niveau
   // de chaque consultation (une question n'apparaît que pour les consultations qui la demandent).
   function configQuestionnaireVote(lienGrist) {
+    lienGrist = lienGrist || '';
     var cs = data.Consultations || [];
     function titres(test) { return cs.filter(function (c) { return test(niveauDe(c).id); }).map(function (c) { return c.Titre || ('Consultation ' + c.id); }); }
     function sous(t) { return t.length ? { mode: 'toutes', regles: [{ element: 'q_cons', operateur: 'parmi', valeur: t }] } : null; }
@@ -1070,12 +1071,20 @@
       envoi: { bouton: 'Voter', titreConfirmation: 'Votre vote a bien été enregistré', messageConfirmation: 'Merci pour votre participation. Le vote est pris en compte selon les règles de la consultation.', autreReponse: true },
       mentionObligatoire: 'asterisque', mentionsDonnees: '',
       etapes: [{ id: 'e1', titre: '', description: '', condition: null, elements: elements }],
-      publication: { lienGrist: lienGrist }, majLe: new Date().toISOString() };
+      publication: lienGrist ? { lienGrist: lienGrist } : {}, majLe: new Date().toISOString() };
   }
   function creerFormulaireVote(b) {
     b.disabled = true; vc.message = 'Création du formulaire de vote…'; redessinerReglages();
-    creerFormulaireVoteAsync().then(function (lien) { vc.lienFormulaire = lien; return rafraichirVC('Formulaire de vote prêt : le lien est enregistré dans l\'onglet Publication (rouvrez-le pour le voir), la page publique propose le bouton « Voter ».'); })
-      .catch(function (err) { vc.message = 'Création du formulaire de vote impossible : ' + ((err && err.message) || err) + ' (réservé aux propriétaires du document).'; redessinerReglages(); });
+    creerFormulaireVoteAsync().then(function (ancien) {
+      vc.etapeLien = !ancien;
+      return rafraichirVC(ancien ? 'Formulaire de vote mis à jour.' : 'Formulaire de vote créé et publié. Dernière étape : copiez son lien et collez-le ci-dessous.');
+    }).catch(function (err) { vc.message = 'Création du formulaire de vote impossible : ' + ((err && err.message) || err) + ' (réservé aux propriétaires du document).'; redessinerReglages(); });
+  }
+  function brancherLienVote(b) {
+    var champ = document.getElementById('vc-lien-vote');
+    b.disabled = true; vc.message = 'Vérification du lien…'; redessinerReglages();
+    brancherFormulaireVote(champ ? champ.value : '').then(function () { vc.etapeLien = false; return rafraichirVC('Lien enregistré : la page publique propose le bouton « Voter » (onglet Publication : rouvrez-le pour voir le lien).'); })
+      .catch(function (err) { vc.message = 'Lien refusé : ' + ((err && err.message) || err) + '.'; redessinerReglages(); });
   }
   async function creerFormulaireVoteAsync() {
     var G = grist.docApi;
@@ -1118,13 +1127,11 @@
       await G.applyUserActions([['UpdateRecord', '_grist_Pages', page.id, { shareRef: sid }], ['UpdateRecord', '_grist_Views_section', secId, { shareOptions: JSON.stringify({ form: true, publish: true }) }]]);
       partage = (await lg('_grist_Shares')).filter(function (x) { return x.id === sid; })[0];
     }
-    // Adresse du document : origine et organisation lues dans l'adresse de l'API donnée par Grist.
-    var jeton = await G.getAccessToken({ readOnly: true });
-    var m = /^(https?:\/\/[^/]+)(\/o\/[^/]+)?\/api\/docs\//.exec(jeton.baseUrl);
-    if (!m) throw new Error('adresse du document non reconnue');
-    var lienGrist = m[1] + (m[2] || '') + '/forms/' + partage.linkId + '/' + secId;
     // Réglages du questionnaire : colonne technique de la table, comme le fait l'éditeur de grist-questionnaire.
-    var config = configQuestionnaireVote(lienGrist), desc = JSON.stringify(config);
+    // Grist ne donne pas à un widget la clé du lien public : à la création, la personne colle le lien (étape suivante) ;
+    // à la mise à jour, le lien déjà enregistré est repris.
+    var ancien = lienGristEnregistre();
+    var config = configQuestionnaireVote(ancien), desc = JSON.stringify(config);
     var colConfig = cols.filter(function (c) { return c.colId === 'Config_questionnaire'; })[0];
     await G.applyUserActions([colConfig ? ['ModifyColumn', TABLE_PUBLICS, 'Config_questionnaire', { description: desc }] : ['AddColumn', TABLE_PUBLICS, 'Config_questionnaire', { type: 'Text', label: 'Config_questionnaire', description: desc }]]);
     cols = (await lg('_grist_Tables_column')).filter(function (c) { return c.parentId === tp.id; });
@@ -1137,7 +1144,30 @@
       await G.applyUserActions([['UpdateRecord', '_grist_Views', ev.viewRef, { name: 'Éditeur du formulaire de vote' }],
         ['UpdateRecord', '_grist_Views_section', ev.sectionRef, { title: 'Éditeur du widget', options: JSON.stringify({ customView: JSON.stringify({ mode: 'url', url: URL_QUESTIONNAIRE + 'editeur.html', access: 'full', pluginId: '', sectionId: '', widgetDef: null, renderAfterReady: false, widgetId: null, widgetOptions: null, columnsMapping: null }) }) }]]);
     }
-    // Lien « Voter » de la page publique, enregistré dans les réglages de l'outil.
+    var mm = await Promise.all([G.fetchTable('_grist_Tables'), G.fetchTable('_grist_Tables_column'), G.fetchTable('_grist_Views_section')]);
+    meta.tables = lignesDepuisColonnes(mm[0]); meta.colonnes = lignesDepuisColonnes(mm[1]); meta.sections = lignesDepuisColonnes(mm[2]);
+    return ancien;
+  }
+  // Lien public du formulaire déjà enregistré (paramètre « grist » du lien de vote), ou ''.
+  function lienGristEnregistre() {
+    try { return new URL((reglages.publication && reglages.publication.lienVote || '').replace(/\{consultation\}/g, '0')).searchParams.get('grist') || ''; } catch (e) { return ''; }
+  }
+  // Étape 2 : la personne colle le lien du formulaire publié (« Partager › Copier le lien » dans Grist) ; il est vérifié, puis
+  // enregistré dans les réglages (bouton « Voter » de la page publique) et dans la configuration du questionnaire.
+  async function brancherFormulaireVote(lien) {
+    var m = /^(https?:\/\/[^/]+)(\/o\/[^/]+)?\/forms\/([^/?#]+)\/(\d+)/.exec(String(lien || '').trim());
+    if (!m) throw new Error('ce n\'est pas un lien de formulaire Grist publié (il doit contenir « /forms/ »)');
+    var G = grist.docApi;
+    function lg(t) { return G.fetchTable(t).then(lignesDepuisColonnes); }
+    var tp = (await lg('_grist_Tables')).filter(function (x) { return x.tableId === TABLE_PUBLICS; })[0];
+    var form = tp && (await lg('_grist_Views_section')).filter(function (x) { return x.tableRef === tp.id && x.parentKey === 'form'; })[0];
+    if (!form) throw new Error('créez d\'abord le formulaire de vote');
+    if (form.id !== Number(m[4])) throw new Error('ce lien mène à un autre formulaire que celui de la table ' + TABLE_PUBLICS + ' (page « Formulaire de vote »)');
+    var base = m[1] + (m[2] || '');
+    var rep = await fetch(base + '/api/s/' + m[3] + '/forms/' + m[4]);
+    if (!rep.ok) throw new Error('le formulaire n\'est pas lisible publiquement (erreur ' + rep.status + ') : vérifiez qu\'il est publié et que le lien vient du bouton « Partager »');
+    var lienGrist = base + '/forms/' + m[3] + '/' + m[4];
+    await G.applyUserActions([['ModifyColumn', TABLE_PUBLICS, 'Config_questionnaire', { description: JSON.stringify(configQuestionnaireVote(lienGrist)) }]]);
     var lienVoteNouveau = URL_QUESTIONNAIRE + 'formulaire.html?grist=' + encodeURIComponent(lienGrist) + '&pre_Consultation={consultation}';
     var r = JSON.parse(JSON.stringify(reglages || {}));
     r.publication = Object.assign({}, r.publication, { lienVote: lienVoteNouveau });
@@ -1146,8 +1176,6 @@
     meta.colConfig = true; meta.nomColConfig = nomCol;
     appliquerReglages(r);
     if (brouillonReglages) brouillonReglages.publication = Object.assign({}, brouillonReglages.publication, { lienVote: lienVoteNouveau });
-    var mm = await Promise.all([G.fetchTable('_grist_Tables'), G.fetchTable('_grist_Tables_column'), G.fetchTable('_grist_Views_section')]);
-    meta.tables = lignesDepuisColonnes(mm[0]); meta.colonnes = lignesDepuisColonnes(mm[1]); meta.sections = lignesDepuisColonnes(mm[2]);
     return lienVoteNouveau;
   }
   function blocVoteControle() {
@@ -1172,12 +1200,18 @@
     var champs = { 'Ouvert': 'Consultation, Proposition et Valeur', 'Courriel déclaré': 'Consultation, Proposition, Valeur et Courriel (obligatoire)', 'Code commun': 'Consultation, Proposition, Valeur et Code (obligatoire)', 'Code individuel': 'Consultation, Proposition, Valeur et Code (obligatoire)', 'Compte Grist': 'aucun : le vote se fait dans Grist, avec le compte de la personne' };
     h += '<p class="fr-text--sm"><strong>Formulaire de vote</strong> : il écrit dans la table <code>' + TABLE_PUBLICS + '</code>, jamais dans <code>Votes</code>, avec les champs : ' + esc(champs[niv.id]) + '. Un formulaire de dépôt de propositions n\'est pas un formulaire de vote : il écrit dans la table <code>Propositions</code> et ne compte aucun vote.</p>';
     if (niv.id !== 'Compte Grist') {
-      var enPlace = formulaireVotePublie() && !!lienVote(cons);
-      h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm">' + (enPlace
-        ? 'Le formulaire de vote est en place : la page publique propose un bouton « Voter » vers le questionnaire au design de l\'État. Après un changement de niveau, d\'une consultation ou de son titre, mettez-le à jour.'
-        : 'Un clic crée le formulaire de vote : formulaire Grist publié sur <code>' + TABLE_PUBLICS + '</code>, questionnaire au design de l\'État (consultation et proposition déjà choisies, code ou courriel selon le niveau de chaque consultation) et lien « Voter » de la page publique.') + '</p></div>' +
-        '<button type="button" class="fr-btn' + (enPlace ? ' fr-btn--secondary' : '') + '" data-vc="formulaire">' + (enPlace ? 'Mettre à jour le formulaire de vote' : 'Créer le formulaire de vote') + '</button>';
-      if (vc.lienFormulaire) h += '<div class="fr-input-group fr-mt-2w"><label class="fr-label" for="vc-lien-formulaire">Lien du formulaire de vote (enregistré dans l\'onglet Publication)</label><input class="fr-input" type="text" readonly id="vc-lien-formulaire" value="' + esc(vc.lienFormulaire) + '"></div>';
+      var existe = formulaireVotePublie(), enPlace = existe && !!lienVote(cons);
+      if (!existe) {
+        h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm">Un clic crée le formulaire de vote : formulaire Grist publié sur <code>' + TABLE_PUBLICS + '</code> et questionnaire au design de l\'État (consultation et proposition déjà choisies, code ou courriel selon le niveau de chaque consultation). Il restera à copier son lien, une seule fois.</p></div>' +
+          '<button type="button" class="fr-btn" data-vc="formulaire">Créer le formulaire de vote</button>';
+      } else if (!enPlace || vc.etapeLien) {
+        h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm"><strong>Dernière étape.</strong> Dans Grist, ouvrez la page « Formulaire de vote », cliquez sur <em>Partager</em> puis <em>Copier le lien</em> (Grist ne le donne pas aux widgets), et collez-le ci-dessous. Le lien du bouton « Voter » de la page publique en est déduit.</p></div>' +
+          '<div class="fr-input-group"><label class="fr-label" for="vc-lien-vote">Lien du formulaire de vote publié<span class="fr-hint-text">Exemple : https://grist.numerique.gouv.fr/o/organisation/forms/…/12</span></label><input class="fr-input" type="text" id="vc-lien-vote"></div>' +
+          '<button type="button" class="fr-btn" data-vc="lien-vote">Vérifier et enregistrer</button>';
+      } else {
+        h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm">Le formulaire de vote est en place : la page publique propose un bouton « Voter » vers le questionnaire au design de l\'État. Après un changement de niveau, de consultation ou de titre, mettez-le à jour.</p></div>' +
+          '<button type="button" class="fr-btn fr-btn--secondary" data-vc="formulaire">Mettre à jour le formulaire de vote</button>';
+      }
     }
     if (formulairePublieSurVotes()) {
       h += '<div class="fr-alert fr-alert--warning fr-alert--sm fr-mb-2w"><p>Un formulaire Grist est publié sur la table <code>Votes</code>. Grist laisse un formulaire publié écrire toutes les colonnes de sa table, y compris <code>Votant</code> : n\'importe qui peut alors voter au nom d\'une autre personne, même au niveau <em>Compte Grist</em>. Dépubliez-le et publiez le formulaire sur <code>' + TABLE_PUBLICS + '</code>.</p></div>';
@@ -1245,6 +1279,7 @@
       var a = b.getAttribute('data-vc');
       if (a === 'activer') activerVoteControle(b);
       else if (a === 'formulaire') creerFormulaireVote(b);
+      else if (a === 'lien-vote') brancherLienVote(b);
       else if (a === 'generer') genererCodes();
       else if (a === 'commun') genererCodeCommun();
       else if (a === 'csv') telechargerCodes();

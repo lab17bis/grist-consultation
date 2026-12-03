@@ -3,8 +3,8 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
-## 2026-12-03 (formulaire de vote en un clic)
-- Réglages › Identification des votes : bouton *Créer le formulaire de vote*. Il crée et publie un formulaire Grist sur la table `Votes_publics` (jamais `Votes`), prépare le questionnaire au design de l'État (consultation masquée, proposition et valeur fixées par le lien ; question *Code* ou *Courriel* seulement pour les consultations dont le niveau la demande), ajoute la page d'édition du questionnaire et enregistre le lien dans l'onglet Publication. Le même bouton met le formulaire à jour après un changement de niveau ou de titre. Rien ne change tant qu'on ne clique pas.
+## 2026-12-03 (formulaire de vote en deux étapes)
+- Réglages › Identification des votes : bouton *Créer le formulaire de vote*. Il crée et publie un formulaire Grist sur la table `Votes_publics` (jamais `Votes`), prépare le questionnaire au design de l'État (consultation masquée, proposition et valeur fixées par le lien ; question *Code* ou *Courriel* seulement pour les consultations dont le niveau la demande) et ajoute la page d'édition du questionnaire. Dernière étape, une seule fois : copier le lien du formulaire (Grist ne le donne pas aux widgets) et le coller dans le champ qui s'affiche ; il est vérifié, puis enregistré dans l'onglet Publication, ce qui active le bouton *Voter* de la page publique. Le même bouton met le formulaire à jour après un changement de niveau ou de titre. Rien ne change tant qu'on ne clique pas.
 - Le bouton *Voter* d'une proposition préremplit aussi la valeur du vote (1) en mode Soutien et Choix unique.
 - Page publique : avec la visibilité des résultats « Après avoir voté », le message dit « à la clôture » (le vote ne se fait pas sur cette page).
 - Précision dans les réglages : un formulaire de dépôt de propositions n'est pas un formulaire de vote (il écrit dans `Propositions` et ne compte aucun vote).
