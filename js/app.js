@@ -1210,7 +1210,9 @@
           '<button type="button" class="fr-btn" data-vc="lien-vote">Vérifier et enregistrer</button>';
       } else {
         h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm">Le formulaire de vote est en place : la page publique propose un bouton « Voter » vers le questionnaire au design de l\'État. Après un changement de niveau, de consultation ou de titre, mettez-le à jour.</p></div>' +
-          '<button type="button" class="fr-btn fr-btn--secondary" data-vc="formulaire">Mettre à jour le formulaire de vote</button>';
+          '<button type="button" class="fr-btn fr-btn--secondary" data-vc="formulaire">Mettre à jour le formulaire de vote</button>' +
+          '<details class="fr-mt-2w"><summary>Remplacer le lien du formulaire publié</summary><div class="fr-input-group fr-mt-1w"><label class="fr-label" for="vc-lien-vote">Lien du formulaire de vote publié<span class="fr-hint-text">Dans Grist, page « Formulaire de vote » : Partager, puis Copier le lien.</span></label><input class="fr-input" type="text" id="vc-lien-vote"></div>' +
+          '<button type="button" class="fr-btn fr-btn--secondary" data-vc="lien-vote">Vérifier et enregistrer</button></details>';
       }
     }
     if (formulairePublieSurVotes()) {
