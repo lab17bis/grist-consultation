@@ -439,6 +439,8 @@
   function rendre() {
     var r = route(), html;
     monterCoque();
+    // L'onglet Votes a pu être dessiné avant l'arrivée des consultations (création de l'exemple, première ouverture) : on le redessine.
+    if (configLab && !PUBLIC && !vc.consultation && (data.Consultations || []).length) configLab.rafraichir('votes');
     if (PUBLIC && tablesManquantes().length) {
       app.innerHTML = '<div class="fr-alert fr-alert--warning"><p>Cette consultation n\'est pas lisible publiquement. Le document est-il partagé en lecture publique, et les tables ' + tablesManquantes().map(esc).join(', ') + ' sont-elles accessibles ?</p></div>';
       return;
@@ -512,14 +514,17 @@
     var u = reglages.publication && reglages.publication.lienVote;
     return u ? String(u).replace(/\{consultation\}/g, c ? c.id : '') : '';
   }
-  // Lien de vote pour une proposition : le formulaire s'ouvre avec la proposition déjà choisie (pre_Proposition).
-  // En notation, une réponse ne porte qu'un critère : le lien reste celui de la consultation.
+  // Lien de vote : le formulaire s'ouvre sur la consultation (pre_Consultation, masquée) avec la liste des propositions
+  // limitée à celles de cette consultation (filtre_Proposition, lu par grist-questionnaire). Pour une proposition précise,
+  // elle est déjà choisie (pre_Proposition). Soutien et choix unique : le vote vaut toujours 1, rempli et masqué ;
+  // en vote par points, la personne saisit ses points. En notation, le lien reste celui de la consultation.
   function lienVoteProposition(c, p) {
     var u = adresse(lienVote(c));
-    if (!u || !p || c.Mode === 'Notation') return u;
+    if (!u || !c || c.Mode === 'Notation') return u;
     try {
-      var x = new URL(u); x.searchParams.set('pre_Proposition', p.id);
-      // Soutien et choix unique : le vote vaut toujours 1, déjà rempli ; en vote par points, la personne saisit ses points.
+      var x = new URL(u);
+      x.searchParams.set('filtre_Proposition', votables(c.id).map(function (q) { return q.id; }).join(','));
+      if (p) x.searchParams.set('pre_Proposition', p.id);
       if (c.Mode === 'Soutien' || c.Mode === 'Choix unique') x.searchParams.set('pre_Valeur', 1);
       return x.href;
     } catch (e) { return u; }
@@ -915,7 +920,7 @@
       h += '<div class="fr-input-group"><label class="fr-label" for="rg-' + l[0] + '">' + esc(l[1]) + '<span class="fr-hint-text">Colonne ' + l[2] + '.' + l[3] + '. ' + esc(l[4]) + '</span></label>' +
         '<textarea class="fr-input" rows="5" id="rg-' + l[0] + '">' + esc((b.listes[l[0]] && b.listes[l[0]].length ? b.listes[l[0]] : DEFAUTS[l[0]]).join('\n')) + '</textarea></div>';
     });
-    return h + blocChampsPerso() + '<div data-cl-hors-reglages>' + blocVoteControle() + '</div></div>';
+    return h + blocChampsPerso() + '</div>';
   }
   // --- Vote public contrôlé : codes personnels -------------------------------
 
@@ -1014,8 +1019,7 @@
   var vc = { consultation: 0, message: null, zone: null, etapeLien: false };
   // Lien de vote personnel : le lien du formulaire, avec le code déjà rempli (paramètre pre_Code, lu par grist-questionnaire).
   function lienPersonnel(c, code) {
-    var u = lienVote(c);
-    var base = u && adresse(u);
+    var base = lienVoteProposition(c);
     if (!base || !code) return '';
     try { var x = new URL(base); x.searchParams.set('pre_Code', code); return x.href; } catch (e) { return ''; }
   }
@@ -1059,11 +1063,11 @@
     function sous(t) { return t.length ? { mode: 'toutes', regles: [{ element: 'q_cons', operateur: 'parmi', valeur: t }] } : null; }
     var elements = [
       { id: 'q_cons', genre: 'question', colonne: 'Consultation', type: 'Ref:Consultations', libelle: 'Consultation', aide: '', obligatoire: true, prerempli: 'masquee' },
-      { id: 'q_prop', genre: 'question', colonne: 'Proposition', type: 'Ref:Propositions', libelle: 'Proposition', aide: '', obligatoire: true, prerempli: 'fige' },
-      { id: 'q_val', genre: 'question', colonne: 'Valeur', type: 'Numeric', libelle: 'Votre vote', aide: 'Pour un soutien ou un choix unique, la valeur 1 est déjà remplie. Pour un vote par points, indiquez le nombre de points donnés à cette proposition.', obligatoire: true, prerempli: 'fige' }];
+      { id: 'q_prop', genre: 'question', colonne: 'Proposition', type: 'Ref:Propositions', libelle: 'Proposition', aide: 'Choisissez la proposition pour laquelle vous votez.', obligatoire: true },
+      { id: 'q_val', genre: 'question', colonne: 'Valeur', type: 'Numeric', libelle: 'Points donnés', aide: 'Vote par points : indiquez le nombre de points donnés à cette proposition.', obligatoire: true, prerempli: 'masquee' }];
     var tCode = titres(function (n) { return n === 'Code commun' || n === 'Code individuel'; });
     var tMail = titres(function (n) { return n === 'Courriel déclaré'; });
-    if (tCode.length) elements.push({ id: 'q_code', genre: 'question', colonne: 'Code', type: 'Text', libelle: 'Votre code de vote', aide: 'Le code qui vous a été transmis. S\'il est déjà rempli, ne le modifiez pas.', obligatoire: true, prerempli: 'fige', condition: sous(tCode) });
+    if (tCode.length) elements.push({ id: 'q_code', genre: 'question', colonne: 'Code', type: 'Text', libelle: 'Votre code de vote', aide: 'Le code reçu avec votre invitation. Si vous êtes arrivé par votre lien personnel, il est déjà pris en compte.', obligatoire: true, prerempli: 'masquee', condition: sous(tCode) });
     if (tMail.length) elements.push({ id: 'q_mail', genre: 'question', colonne: 'Courriel', type: 'Text', libelle: 'Votre adresse électronique', aide: 'Elle sert à ne compter qu\'un vote par personne ; elle n\'est pas affichée publiquement.', obligatoire: true, affichage: 'courriel', condition: sous(tMail) });
     var page = Object.assign({ marque: 'République\nfrançaise', titre: '', sousTitre: '', boutons: [], pied: { accessibilite: 'non conforme' } }, JSON.parse(JSON.stringify(reglages.page || {})));
     page.boutons = []; page.sousTitre = '';
@@ -1178,27 +1182,34 @@
     if (brouillonReglages) brouillonReglages.publication = Object.assign({}, brouillonReglages.publication, { lienVote: lienVoteNouveau });
     return lienVoteNouveau;
   }
+  // Onglet « Votes » : les deux formulaires possibles, chacun avec sa table, puis la façon de voter.
+  function ongletVotes() {
+    return '<h2 class="fr-h5">Deux formulaires possibles, chacun avec sa table</h2>' +
+      '<ul class="fr-text--sm"><li><strong>Dépôt de propositions</strong> : un grist-questionnaire branché sur la table <code>Propositions</code>. Page « Formulaire de dépôt », onglet <em>Publication</em> ; cochez « Reçoit le formulaire public » sur la consultation concernée. Il peut aussi être affiché dans un portail.</li>' +
+      '<li><strong>Vote</strong> : un grist-questionnaire branché sur la table <code>' + TABLE_PUBLICS + '</code>, créé par le choix ci-dessous. Il s\'ouvre depuis le bouton « Voter » de la page publique, dans la page de consultation.</li></ul>' +
+      '<p class="fr-text--sm">Un formulaire de dépôt ne compte aucun vote ; un formulaire de vote ne dépose aucune proposition.</p>' + blocVoteControle();
+  }
+  var MENU_NIVEAUX = { 'Ouvert': 'Toute personne qui a le lien, sans identification', 'Courriel déclaré': 'Avec son adresse électronique',
+    'Code commun': 'Avec un code commun à tout le groupe', 'Code individuel': 'Avec un code personnel', 'Compte Grist': 'Avec un compte Grist, dans Grist (pas de page publique)' };
   function blocVoteControle() {
-    var h = '<h2 class="fr-h5 fr-mt-4w">Identification des votes sur la page publique</h2>' +
-      '<p class="fr-text--sm">Quand le vote passe par une page publique, Grist ne sait pas qui vote. Choisissez, consultation par consultation, comment reconnaître les votantes et les votants. Plus le niveau est strict, plus il demande de préparation. Un vote non reconnu est ignoré.</p>' +
-      '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm"><strong>Recommandé.</strong> Consultation interne : <em>Compte Grist</em>, avec le lien réservé (une personne, un compte, un vote ; ni code ni courriel). Consultation ouverte avec un enjeu : <em>Code individuel</em>, avec les liens de vote personnels. Sans compte ni code, aucun niveau ne garantit un vote par personne : Grist ne vérifie pas d\'identité et n\'envoie pas de courriel.</p></div>' +
-      '<ul class="fr-text--sm">' + NIVEAUX.map(function (n) { return '<li><strong>' + esc(n.titre) + '</strong> : ' + esc(n.resume) + ' ' + esc(n.pourquoi) + ' <em>Limite : ' + esc(n.limite) + '</em></li>'; }).join('') + '</ul>';
+    var h = '<h2 class="fr-h5 fr-mt-4w">Comment les personnes votent-elles ?</h2>' +
+      '<p class="fr-text--sm">Choisissez, consultation par consultation : le reste se met en place tout seul (tables, formulaire de vote, bouton « Voter » de la page publique). <strong>Conseil</strong> : consultation interne, <em>compte Grist</em> ; consultation ouverte avec un enjeu, <em>code personnel</em> ; simple sondage, <em>sans identification</em>.</p>';
     if (DEMO) return h + '<p class="fr-text--sm">Disponible dans Grist, par un propriétaire du document.</p>';
-    if (!controleInstalle() || !controleAJour()) {
-      return h + '<p class="fr-text--sm">' + (controleInstalle() ? 'Mise à jour nécessaire : ajoute ce qui manque (table <code>' + TABLE_PUBLICS + '</code> des votes du formulaire public, colonne <code>Cloture_vote</code>) et met à jour les formules <code>Bulletin</code> et <code>Valide</code> (échéance, gel à la clôture, votes faits dans Grist reconnus par un numéro).' : 'Ajoute la table <code>' + TABLE_CODES + '</code>, la table <code>' + TABLE_PUBLICS + '</code> (votes du formulaire public), la colonne <code>Identification</code> à la table Consultations et les colonnes <code>Code</code>, <code>Courriel</code>, <code>Bulletin</code> et <code>Valide</code> à la table Votes.') +
-        ' Les données existantes ne sont pas modifiées. À faire par un propriétaire du document.</p>' +
-        '<button type="button" class="fr-btn fr-btn--secondary" data-vc="activer">' + (controleInstalle() ? 'Mettre à jour le contrôle du vote' : 'Activer le contrôle du vote') + '</button>';
-    }
+    var installe = controleInstalle() && controleAJour();
     var cs = data.Consultations || [];
     if (!vc.consultation && cs.length) vc.consultation = cs[0].id;
     var cons = consultation(vc.consultation), niv = niveauDe(cons);
+    if (controleInstalle() && !controleAJour()) h += '<p class="fr-text--sm">Une mise à jour du contrôle du vote est disponible (échéance, gel à la clôture, formules). Les données existantes ne sont pas modifiées.</p><button type="button" class="fr-btn fr-btn--secondary fr-mb-2w" data-vc="activer">Mettre à jour le contrôle du vote</button>';
+    var choisi = installe || (cons && cons.Identification) ? niv.id : '';
     h += '<div class="fr-select-group"><label class="fr-label" for="vc-consultation">Consultation</label><select class="fr-select" id="vc-consultation">' +
       cs.map(function (c) { return '<option value="' + c.id + '"' + (c.id === vc.consultation ? ' selected' : '') + '>' + esc(c.Titre || ('Consultation ' + c.id)) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="fr-select-group"><label class="fr-label" for="vc-niveau">Niveau d\'identification<span class="fr-hint-text">' + esc(niv.resume) + '</span></label><select class="fr-select" id="vc-niveau">' +
-      NIVEAUX.map(function (n) { return '<option value="' + esc(n.id) + '"' + (n.id === niv.id ? ' selected' : '') + '>' + esc(n.titre) + '</option>'; }).join('') + '</select></div>' +
-      '<p class="fr-text--sm"><strong>Limite de ce niveau :</strong> ' + esc(niv.limite) + '</p>';
+      '<div class="fr-select-group"><label class="fr-label" for="vc-niveau">Les personnes votent<span class="fr-hint-text">' + esc(choisi ? niv.resume : 'Le choix met en place le nécessaire (réservé aux propriétaires du document).') + '</span></label><select class="fr-select" id="vc-niveau">' +
+      (choisi ? '' : '<option value="" selected disabled>Choisir…</option>') +
+      NIVEAUX.map(function (n) { return '<option value="' + esc(n.id) + '"' + (n.id === choisi ? ' selected' : '') + '>' + esc(MENU_NIVEAUX[n.id]) + '</option>'; }).join('') + '</select></div>';
+    if (!choisi) { if (vc.message) h += '<p class="fr-text--sm" role="status">' + esc(vc.message) + '</p>'; return h; }
+    h += '<p class="fr-text--sm"><strong>Limite de ce choix :</strong> ' + esc(niv.limite) + '</p>';
     var champs = { 'Ouvert': 'Consultation, Proposition et Valeur', 'Courriel déclaré': 'Consultation, Proposition, Valeur et Courriel (obligatoire)', 'Code commun': 'Consultation, Proposition, Valeur et Code (obligatoire)', 'Code individuel': 'Consultation, Proposition, Valeur et Code (obligatoire)', 'Compte Grist': 'aucun : le vote se fait dans Grist, avec le compte de la personne' };
-    h += '<p class="fr-text--sm"><strong>Formulaire de vote</strong> : il écrit dans la table <code>' + TABLE_PUBLICS + '</code>, jamais dans <code>Votes</code>, avec les champs : ' + esc(champs[niv.id]) + '. Un formulaire de dépôt de propositions n\'est pas un formulaire de vote : il écrit dans la table <code>Propositions</code> et ne compte aucun vote.</p>';
+    h += '<details class="fr-mb-2w"><summary class="fr-text--sm">Détails techniques</summary><p class="fr-text--sm">Le formulaire de vote écrit dans la table <code>' + TABLE_PUBLICS + '</code>, jamais dans <code>Votes</code>, avec les champs : ' + esc(champs[niv.id]) + '. Un formulaire de dépôt de propositions n\'est pas un formulaire de vote : il écrit dans la table <code>Propositions</code> et ne compte aucun vote. En soutien ou choix unique, le vote vaut 1 : il n\'est pas demandé. Le formulaire ne montre que les propositions de la consultation.</p></details>';
     if (niv.id !== 'Compte Grist') {
       var existe = formulaireVotePublie(), enPlace = existe && !!lienVote(cons);
       if (!existe) {
@@ -1251,13 +1262,13 @@
       (niv.id === 'Compte Grist' ? '' : 'Les points restent plafonnés comme dans l\'outil.') + '</p>';
     return h;
   }
-  function redessinerReglages() { if (vc.zone) { vc.zone.innerHTML = reglagesPropres(); brancherVoteControle(vc.zone); } }
+  function redessinerReglages() { if (vc.zone) { vc.zone.innerHTML = (vc.rendu || reglagesPropres)(); brancherVoteControle(vc.zone); } }
   function brancherVoteControle(zone) {
     vc.zone = zone;
     if (zone.__brancheGD) return;   // les écouteurs sont posés une seule fois : le contenu de la zone, lui, est redessiné
     zone.__brancheGD = true;
     zone.addEventListener('change', function (e) {
-      var t = e.target;
+      var t = e.target; vc.zone = zone; vc.rendu = zone.__rendu;
       if (t.id === 'vc-consultation') { vc.consultation = num(t.value); vc.message = null; redessinerReglages(); return; }
       if (t.id === 'vc-niveau') { changerNiveau(t.value); return; }
       if (t.hasAttribute('data-nc')) {
@@ -1273,6 +1284,7 @@
     zone.addEventListener('input', function (e) { var t = e.target; if (t.hasAttribute('data-nc') && t.type !== 'checkbox' && t.tagName !== 'SELECT') nouveauChamp[t.getAttribute('data-nc')] = t.value; });
     zone.addEventListener('click', function (e) {
       var b = e.target.closest('button[data-vc], button[data-cp]'); if (!b || b.disabled) return;
+      vc.zone = zone; vc.rendu = zone.__rendu;
       if (b.hasAttribute('data-cp')) {
         if (b.getAttribute('data-cp') === 'ajouter') ajouterChampPerso();
         else { brouillonReglages.champsPerso = (brouillonReglages.champsPerso || []).filter(function (x) { return x.id !== b.getAttribute('data-id'); }); if (configLab) configLab.modifie(true); redessinerReglages(); }
@@ -1297,6 +1309,10 @@
   }
   function activerVoteControle(b) {
     b.disabled = true;
+    activerPromesse().then(function () { return rafraichirVC('Contrôle du vote activé. La table ' + TABLE_CODES + ' est réservée aux propriétaires (Réglages › Données).'); })
+      .catch(function (err) { vc.message = 'Activation refusée par Grist : seuls les propriétaires du document le peuvent. (' + ((err && err.message) || err) + ')'; b.disabled = false; redessinerReglages(); });
+  }
+  function activerPromesse() {
     // Ordre imposé : les colonnes de saisie, la table des codes, puis les colonnes calculées qui les lisent.
     var acts = [];
     if (!colonne('Propositions', 'Sans_vote')) acts.push(['AddColumn', 'Propositions', 'Sans_vote', { type: 'Bool' }]);
@@ -1329,14 +1345,13 @@
     var ut = colonne(TABLE_CODES, 'Utilise');
     if (!ut) acts.push(['AddColumn', TABLE_CODES, 'Utilise', { type: 'Bool', isFormula: true, formula: FORMULE_UTILISE }]);
     else if (ut.formula !== FORMULE_UTILISE) acts.push(['ModifyColumn', TABLE_CODES, 'Utilise', { formula: FORMULE_UTILISE }]);
-    grist.docApi.applyUserActions(acts).then(function () {
+    return grist.docApi.applyUserActions(acts).then(function () {
       return Promise.all([grist.docApi.fetchTable('_grist_Tables'), grist.docApi.fetchTable('_grist_Tables_column')]).then(function (m) {
         meta.tables = lignesDepuisColonnes(m[0]); meta.colonnes = lignesDepuisColonnes(m[1]);
         var aff = actionsAffichageRefs();
         return aff.length ? grist.docApi.applyUserActions(aff) : null;
       });
-    }).then(function () { aclDonnees = null; return poserRegles(); }).then(function () { return rafraichirVC('Contrôle du vote activé. La table ' + TABLE_CODES + ' est réservée aux propriétaires (Réglages › Données).'); })
-      .catch(function (err) { vc.message = 'Activation refusée par Grist : seuls les propriétaires du document le peuvent. (' + ((err && err.message) || err) + ')'; b.disabled = false; redessinerReglages(); });
+    }).then(function () { aclDonnees = null; return poserRegles(); });
   }
   // Les références affichent le titre (ou le nom) plutôt qu'un numéro : dans Grist, et dans le formulaire de vote public,
   // qui propose les choix avec ce libellé.
@@ -1350,11 +1365,19 @@
     });
     return aff;
   }
+  // Un seul choix suffit : le contrôle du vote est installé au besoin, le niveau est enregistré, et pour une page publique
+  // le formulaire de vote est créé. Il ne reste alors que la copie de son lien (Grist ne le donne pas aux widgets).
   function changerNiveau(valeur) {
-    var cid = vc.consultation; if (!cid) return;
-    grist.docApi.applyUserActions([['UpdateRecord', 'Consultations', cid, { Identification: valeur }]])
-      .then(function () { return rafraichirVC('Niveau enregistré : ' + valeur + '.'); })
-      .catch(function (err) { vc.message = 'Enregistrement refusé par Grist. (' + ((err && err.message) || err) + ')'; redessinerReglages(); });
+    var cid = vc.consultation; if (!cid || !valeur) return;
+    vc.message = 'Mise en place du vote…'; redessinerReglages();
+    var pret = (controleInstalle() && controleAJour()) ? Promise.resolve() : activerPromesse();
+    pret.then(function () { return grist.docApi.applyUserActions([['UpdateRecord', 'Consultations', cid, { Identification: valeur }]]); })
+      .then(function () {
+        if (valeur === 'Compte Grist' || formulaireVotePublie()) return null;
+        return creerFormulaireVoteAsync().then(function () { vc.etapeLien = true; });
+      })
+      .then(function () { return rafraichirVC(valeur === 'Compte Grist' ? 'Enregistré : le vote se fait dans Grist, avec le compte de chaque personne.' : (vc.etapeLien ? 'Enregistré. Le formulaire de vote est prêt : il reste à copier son lien (étape ci-dessous).' : 'Enregistré. Pensez à mettre à jour le formulaire de vote.')); })
+      .catch(function (err) { return rafraichirVC('Mise en place interrompue : ' + ((err && err.message) || err) + ' (réservé aux propriétaires du document). Ce qui a été fait est conservé ; recommencez le choix pour terminer.'); });
   }
   function genererCodeCommun() {
     var cid = vc.consultation; if (!cid) return;
@@ -1535,7 +1558,8 @@
       vue: { libelle: 'Consultations', element: app },
       ongletInitial: route().vue === 'reglages' ? 'reglages' : 'vue',
       page: brouillonReglages.page,
-      onglets: [{ id: 'reglages', libelle: 'Général', rendre: function (zone) { zone.innerHTML = reglagesPropres(); brancherVoteControle(zone); } },
+      onglets: [{ id: 'reglages', libelle: 'Général', rendre: function (zone) { zone.__rendu = reglagesPropres; zone.innerHTML = reglagesPropres(); brancherVoteControle(zone); } },
+        { id: 'votes', libelle: 'Votes', rendre: function (zone) { zone.__rendu = ongletVotes; zone.innerHTML = ongletVotes(); brancherVoteControle(zone); } },
         { id: 'donnees', libelle: 'Données', rendre: rendreDonnees }],
       // Aperçu réel : l'outil lui-même s'affiche sous l'en-tête, avec les listes en cours de saisie (même non enregistrées).
       surApercu: function (ouvert) {

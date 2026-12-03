@@ -3,6 +3,11 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-03 (un seul menu pour voter)
+- Réglages : nouvel onglet *Votes*. Un menu « Les personnes votent » par consultation (sans identification, adresse électronique, code commun, code personnel, compte Grist) met tout en place : contrôle du vote, niveau, formulaire de vote. Il ne reste que la copie du lien du formulaire publié.
+- L'onglet rappelle les deux formulaires possibles, chacun avec sa table : dépôt (`Propositions`) et vote (`Votes_publics`).
+- Le formulaire de vote ne propose que les propositions de la consultation (`filtre_Proposition`, grist-questionnaire) ; en soutien et choix unique, le vote vaut 1 et n'est plus demandé ; le code déjà fourni par un lien personnel est masqué.
+
 ## 2026-12-03 (formulaire de vote en deux étapes)
 - Réglages › Identification des votes : bouton *Créer le formulaire de vote*. Il crée et publie un formulaire Grist sur la table `Votes_publics` (jamais `Votes`), prépare le questionnaire au design de l'État (consultation masquée, proposition et valeur fixées par le lien ; question *Code* ou *Courriel* seulement pour les consultations dont le niveau la demande) et ajoute la page d'édition du questionnaire. Dernière étape, une seule fois : copier le lien du formulaire (Grist ne le donne pas aux widgets) et le coller dans le champ qui s'affiche ; il est vérifié, puis enregistré dans l'onglet Publication, ce qui active le bouton *Voter* de la page publique. Le même bouton met le formulaire à jour après un changement de niveau ou de titre. Rien ne change tant qu'on ne clique pas.
 - Le bouton *Voter* d'une proposition préremplit aussi la valeur du vote (1) en mode Soutien et Choix unique.
