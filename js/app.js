@@ -1189,6 +1189,13 @@
       '<li><strong>Vote</strong> : un grist-questionnaire branché sur la table <code>' + TABLE_PUBLICS + '</code>, créé par le choix ci-dessous. Il s\'ouvre depuis le bouton « Voter » de la page publique, dans la page de consultation.</li></ul>' +
       '<p class="fr-text--sm">Un formulaire de dépôt ne compte aucun vote ; un formulaire de vote ne dépose aucune proposition.</p>' + blocVoteControle();
   }
+  // Vue d'ensemble : une ligne par consultation, avec la façon dont on y vote (le questionnaire de vote est commun à toutes).
+  function vueEnsembleVotes() {
+    var cs = data.Consultations || [];
+    if (!cs.length || !(controleInstalle() && controleAJour())) return '';
+    return '<div class="fr-table fr-table--sm fr-table--no-caption"><table><caption>Façon de voter, consultation par consultation</caption><thead><tr><th scope="col">Consultation</th><th scope="col">Les personnes votent</th></tr></thead><tbody>' +
+      cs.map(function (c) { return '<tr><td>' + esc(c.Titre || ('Consultation ' + c.id)) + '</td><td>' + esc(MENU_NIVEAUX[niveauDe(c).id]) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
   var MENU_NIVEAUX = { 'Ouvert': 'Toute personne qui a le lien, sans identification', 'Courriel déclaré': 'Avec son adresse électronique',
     'Code commun': 'Avec un code commun à tout le groupe', 'Code individuel': 'Avec un code personnel', 'Compte Grist': 'Avec un compte Grist, dans Grist (pas de page publique)' };
   function blocVoteControle() {
@@ -1201,11 +1208,12 @@
     var cons = consultation(vc.consultation), niv = niveauDe(cons);
     if (controleInstalle() && !controleAJour()) h += '<p class="fr-text--sm">Une mise à jour du contrôle du vote est disponible (échéance, gel à la clôture, formules). Les données existantes ne sont pas modifiées.</p><button type="button" class="fr-btn fr-btn--secondary fr-mb-2w" data-vc="activer">Mettre à jour le contrôle du vote</button>';
     var choisi = installe || (cons && cons.Identification) ? niv.id : '';
-    h += '<div class="fr-select-group"><label class="fr-label" for="vc-consultation">Consultation</label><select class="fr-select" id="vc-consultation">' +
+    h += '<div class="fr-select-group"><label class="fr-label" for="vc-consultation">Consultation à régler<span class="fr-hint-text">Chaque consultation a sa façon de voter ; le formulaire de vote est commun à toutes. Répétez le choix pour chacune.</span></label><select class="fr-select" id="vc-consultation">' +
       cs.map(function (c) { return '<option value="' + c.id + '"' + (c.id === vc.consultation ? ' selected' : '') + '>' + esc(c.Titre || ('Consultation ' + c.id)) + '</option>'; }).join('') + '</select></div>' +
       '<div class="fr-select-group"><label class="fr-label" for="vc-niveau">Les personnes votent<span class="fr-hint-text">' + esc(choisi ? niv.resume : 'Le choix met en place le nécessaire (réservé aux propriétaires du document).') + '</span></label><select class="fr-select" id="vc-niveau">' +
       (choisi ? '' : '<option value="" selected disabled>Choisir…</option>') +
       NIVEAUX.map(function (n) { return '<option value="' + esc(n.id) + '"' + (n.id === choisi ? ' selected' : '') + '>' + esc(MENU_NIVEAUX[n.id]) + '</option>'; }).join('') + '</select></div>';
+    h += vueEnsembleVotes();
     if (!choisi) { if (vc.message) h += '<p class="fr-text--sm" role="status">' + esc(vc.message) + '</p>'; return h; }
     h += '<p class="fr-text--sm"><strong>Limite de ce choix :</strong> ' + esc(niv.limite) + '</p>';
     var champs = { 'Ouvert': 'Consultation, Proposition et Valeur', 'Courriel déclaré': 'Consultation, Proposition, Valeur et Courriel (obligatoire)', 'Code commun': 'Consultation, Proposition, Valeur et Code (obligatoire)', 'Code individuel': 'Consultation, Proposition, Valeur et Code (obligatoire)', 'Compte Grist': 'aucun : le vote se fait dans Grist, avec le compte de la personne' };
@@ -1373,8 +1381,10 @@
     var pret = (controleInstalle() && controleAJour()) ? Promise.resolve() : activerPromesse();
     pret.then(function () { return grist.docApi.applyUserActions([['UpdateRecord', 'Consultations', cid, { Identification: valeur }]]); })
       .then(function () {
-        if (valeur === 'Compte Grist' || formulaireVotePublie()) return null;
-        return creerFormulaireVoteAsync().then(function () { vc.etapeLien = true; });
+        // Le questionnaire de vote est commun à toutes les consultations : ses questions (code, courriel) dépendent du niveau de chacune.
+        // Il est donc recréé ou mis à jour à chaque choix, y compris quand il existe déjà.
+        if (valeur === 'Compte Grist' && !formulaireVotePublie()) return null;
+        return creerFormulaireVoteAsync().then(function (ancien) { vc.etapeLien = !ancien || !lienVote(consultation(cid)); });
       })
       .then(function () { return rafraichirVC(valeur === 'Compte Grist' ? 'Enregistré : le vote se fait dans Grist, avec le compte de chaque personne.' : (vc.etapeLien ? 'Enregistré. Le formulaire de vote est prêt : il reste à copier son lien (étape ci-dessous).' : 'Enregistré. Pensez à mettre à jour le formulaire de vote.')); })
       .catch(function (err) { return rafraichirVC('Mise en place interrompue : ' + ((err && err.message) || err) + ' (réservé aux propriétaires du document). Ce qui a été fait est conservé ; recommencez le choix pour terminer.'); });

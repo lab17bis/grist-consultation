@@ -4,6 +4,7 @@ Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans ret
 
 
 ## 2026-12-03 (un seul menu pour voter)
+- Correction : le questionnaire de vote étant commun à toutes les consultations, il est mis à jour à chaque choix de niveau (avant, choisir un code pour une deuxième consultation n'ajoutait pas la question du code). Une vue d'ensemble liste la façon de voter de chaque consultation.
 - Réglages : nouvel onglet *Votes*. Un menu « Les personnes votent » par consultation (sans identification, adresse électronique, code commun, code personnel, compte Grist) met tout en place : contrôle du vote, niveau, formulaire de vote. Il ne reste que la copie du lien du formulaire publié.
 - L'onglet rappelle les deux formulaires possibles, chacun avec sa table : dépôt (`Propositions`) et vote (`Votes_publics`).
 - Le formulaire de vote ne propose que les propositions de la consultation (`filtre_Proposition`, grist-questionnaire) ; en soutien et choix unique, le vote vaut 1 et n'est plus demandé ; le code déjà fourni par un lien personnel est masqué.
