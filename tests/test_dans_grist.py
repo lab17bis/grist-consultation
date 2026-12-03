@@ -158,7 +158,8 @@ with sync_playwright() as p:
     cons = mock(pg)['tables']['Consultations']['lignes']
     verifier('gel : les consultations dont le vote est fermé sont gelées, les autres non',
              'Cloture_vote' in mock(pg)['tables']['Consultations']['colonnes'] and all((x.get('Cloture_vote') == -1) == (x.get('Phase') in ('Close', 'Dépôt seulement')) for x in cons))
-    verifier('consigne : le formulaire de vote se publie sur Votes_publics', 'publiez-le sur la table Votes_publics' in f.locator('body').inner_text())
+    verifier('consigne : le formulaire de vote écrit dans Votes_publics', 'il écrit dans la table Votes_publics' in f.locator('body').inner_text())
+    verifier('formulaire : le bouton de création du formulaire de vote est proposé', f.get_by_role('button', name='Créer le formulaire de vote').count() == 1)
     verifier('niveaux : les cinq niveaux sont proposés', f.locator('#vc-niveau option').count() == 5)
     f.locator('#vc-niveau').select_option('Code commun')
     f.get_by_role('button', name='Créer le code commun').wait_for()

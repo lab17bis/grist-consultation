@@ -3,8 +3,14 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-03 (formulaire de vote en un clic)
+- Réglages › Identification des votes : bouton *Créer le formulaire de vote*. Il crée et publie un formulaire Grist sur la table `Votes_publics` (jamais `Votes`), prépare le questionnaire au design de l'État (consultation masquée, proposition et valeur fixées par le lien ; question *Code* ou *Courriel* seulement pour les consultations dont le niveau la demande), ajoute la page d'édition du questionnaire et enregistre le lien dans l'onglet Publication. Le même bouton met le formulaire à jour après un changement de niveau ou de titre. Rien ne change tant qu'on ne clique pas.
+- Le bouton *Voter* d'une proposition préremplit aussi la valeur du vote (1) en mode Soutien et Choix unique.
+- Page publique : avec la visibilité des résultats « Après avoir voté », le message dit « à la clôture » (le vote ne se fait pas sur cette page).
+- Précision dans les réglages : un formulaire de dépôt de propositions n'est pas un formulaire de vote (il écrit dans `Propositions` et ne compte aucun vote).
+
 ## 2026-12-03 (statistiques de visite)
-- Onglet *Statistiques* dans l'éditeur : visites des pages du document (pages publiques et vues dans Grist) par jour ou par mois, par heure et par page. Compteur commun à tous les widgets (`commun/visites.js`) : une table `Visites` et un formulaire publié (droit d'ajout seul), créés d'un clic ; rien qui identifie une personne (ni adresse, ni cookie) ; robots déclarés, navigateurs pilotés et pages restées moins de 3 secondes sans action non comptés. Facultatif : sans mise en route, rien ne change.
+- Onglet *Statistiques* dans l'éditeur : visites des pages du document (pages publiques et vues dans Grist) par jour ou par mois, par heure et par page. Compteur commun à tous les widgets (`commun/visites.js`) : une table `Visites` et un formulaire publié (droit d'ajout seul), créés d'un clic ; rien qui identifie une personne (ni adresse, ni cookie) ; robots déclarés, navigateurs pilotés et pages restées moins de 3 secondes sans action non comptés. Facultatif : sans mise en route, rien ne change. Le formulaire technique créé porte un titre explicite (« Compteur de visites », à ne pas remplir).
 
 ## 2026-12-02 (passerelles entre outils)
 - Passerelle vers grist-projet : bouton « Lancer un projet » sur une proposition retenue ou en cours (onglet Résultats et suites) ; le projet garde un lien vers la proposition (colonne `Projets.Proposition`).

@@ -517,7 +517,12 @@
   function lienVoteProposition(c, p) {
     var u = adresse(lienVote(c));
     if (!u || !p || c.Mode === 'Notation') return u;
-    try { var x = new URL(u); x.searchParams.set('pre_Proposition', p.id); return x.href; } catch (e) { return u; }
+    try {
+      var x = new URL(u); x.searchParams.set('pre_Proposition', p.id);
+      // Soutien et choix unique : le vote vaut toujours 1, déjà rempli ; en vote par points, la personne saisit ses points.
+      if (c.Mode === 'Soutien' || c.Mode === 'Choix unique') x.searchParams.set('pre_Valeur', 1);
+      return x.href;
+    } catch (e) { return u; }
   }
   function appelVote(c, p) {
     var u = lienVote(c);
@@ -590,7 +595,7 @@
       compte = '<p class="gd-reste" aria-live="polite">Vous avez évalué ' + Object.keys(notees).length + ' proposition' + (Object.keys(notees).length > 1 ? 's' : '') + ' sur ' + propositionsDe(c.id).length + '.</p>';
     }
     return '<div class="fr-callout fr-callout--green-menthe gd-bandeau"><p class="fr-callout__text">' + esc(t) + '</p>' + compte +
-      (!resultatsVisibles(c) ? '<p class="fr-text--sm fr-mb-0">Les résultats seront visibles ' + (c.Resultats === 'Après avoir voté' ? 'après votre vote.' : 'à la clôture.') + '</p>' : '') + '</div>';
+      (!resultatsVisibles(c) ? '<p class="fr-text--sm fr-mb-0">Les résultats seront visibles ' + (c.Resultats === 'Après avoir voté' && !PUBLIC ? 'après votre vote.' : 'à la clôture.') + '</p>' : '') + '</div>';
   }
 
   function controleVote(c, p, r, complet) {
@@ -748,7 +753,7 @@
     var props = propositionsDe(c.id);
     if (!props.length) return '<p>Aucune proposition pour l\'instant.</p>';
     if (!resultatsVisibles(c)) {
-      return '<div class="fr-callout"><p class="fr-callout__text">Les résultats seront visibles ' + (c.Resultats === 'Après avoir voté' ? 'après votre vote.' : 'à la clôture de la consultation.') +
+      return '<div class="fr-callout"><p class="fr-callout__text">Les résultats seront visibles ' + (c.Resultats === 'Après avoir voté' && !PUBLIC ? 'après votre vote.' : 'à la clôture de la consultation.') +
         '</p></div>' + vueSuites(c, props.map(function (p) { return { p: p }; }), false);
     }
     var res = resultats(c), max = res.reduce(function (m, r) { return Math.max(m, r.score); }, 0) || 1;
@@ -1034,6 +1039,117 @@
       try { var o = JSON.parse(sec.shareOptions || '{}'); return !!(o.publish && o.form); } catch (e) { return false; }
     });
   }
+  // Un formulaire Grist publié sur Votes_publics existe-t-il ?
+  function formulaireVotePublie() {
+    var t = meta.tables.filter(function (x) { return x.tableId === TABLE_PUBLICS; })[0];
+    if (!t || !meta.sections) return false;
+    return meta.sections.some(function (sec) {
+      if (sec.tableRef !== t.id || sec.parentKey !== 'form') return false;
+      try { var o = JSON.parse(sec.shareOptions || '{}'); return !!(o.publish && o.form); } catch (e) { return false; }
+    });
+  }
+  var URL_QUESTIONNAIRE = 'https://lab17bis.github.io/grist-questionnaire/v1/';
+  function idAleatoire() { return 'v' + Math.random().toString(36).slice(2, 12); }
+  // Questionnaire de vote : consultation et proposition préremplies par le lien, valeur du vote, code ou courriel selon le niveau
+  // de chaque consultation (une question n'apparaît que pour les consultations qui la demandent).
+  function configQuestionnaireVote(lienGrist) {
+    var cs = data.Consultations || [];
+    function titres(test) { return cs.filter(function (c) { return test(niveauDe(c).id); }).map(function (c) { return c.Titre || ('Consultation ' + c.id); }); }
+    function sous(t) { return t.length ? { mode: 'toutes', regles: [{ element: 'q_cons', operateur: 'parmi', valeur: t }] } : null; }
+    var elements = [
+      { id: 'q_cons', genre: 'question', colonne: 'Consultation', type: 'Ref:Consultations', libelle: 'Consultation', aide: '', obligatoire: true, prerempli: 'masquee' },
+      { id: 'q_prop', genre: 'question', colonne: 'Proposition', type: 'Ref:Propositions', libelle: 'Proposition', aide: '', obligatoire: true, prerempli: 'fige' },
+      { id: 'q_val', genre: 'question', colonne: 'Valeur', type: 'Numeric', libelle: 'Votre vote', aide: 'Pour un soutien ou un choix unique, la valeur 1 est déjà remplie. Pour un vote par points, indiquez le nombre de points donnés à cette proposition.', obligatoire: true, prerempli: 'fige' }];
+    var tCode = titres(function (n) { return n === 'Code commun' || n === 'Code individuel'; });
+    var tMail = titres(function (n) { return n === 'Courriel déclaré'; });
+    if (tCode.length) elements.push({ id: 'q_code', genre: 'question', colonne: 'Code', type: 'Text', libelle: 'Votre code de vote', aide: 'Le code qui vous a été transmis. S\'il est déjà rempli, ne le modifiez pas.', obligatoire: true, prerempli: 'fige', condition: sous(tCode) });
+    if (tMail.length) elements.push({ id: 'q_mail', genre: 'question', colonne: 'Courriel', type: 'Text', libelle: 'Votre adresse électronique', aide: 'Elle sert à ne compter qu\'un vote par personne ; elle n\'est pas affichée publiquement.', obligatoire: true, affichage: 'courriel', condition: sous(tMail) });
+    var page = Object.assign({ marque: 'République\nfrançaise', titre: '', sousTitre: '', boutons: [], pied: { accessibilite: 'non conforme' } }, JSON.parse(JSON.stringify(reglages.page || {})));
+    page.boutons = []; page.sousTitre = '';
+    return { version: 1, titre: 'Voter', introduction: 'Votre vote est enregistré à l\'envoi du formulaire.', page: page,
+      envoi: { bouton: 'Voter', titreConfirmation: 'Votre vote a bien été enregistré', messageConfirmation: 'Merci pour votre participation. Le vote est pris en compte selon les règles de la consultation.', autreReponse: true },
+      mentionObligatoire: 'asterisque', mentionsDonnees: '',
+      etapes: [{ id: 'e1', titre: '', description: '', condition: null, elements: elements }],
+      publication: { lienGrist: lienGrist }, majLe: new Date().toISOString() };
+  }
+  function creerFormulaireVote(b) {
+    b.disabled = true; vc.message = 'Création du formulaire de vote…'; redessinerReglages();
+    creerFormulaireVoteAsync().then(function (lien) { vc.lienFormulaire = lien; return rafraichirVC('Formulaire de vote prêt : le lien est enregistré dans l\'onglet Publication (rouvrez-le pour le voir), la page publique propose le bouton « Voter ».'); })
+      .catch(function (err) { vc.message = 'Création du formulaire de vote impossible : ' + ((err && err.message) || err) + ' (réservé aux propriétaires du document).'; redessinerReglages(); });
+  }
+  async function creerFormulaireVoteAsync() {
+    var G = grist.docApi;
+    function lg(t) { return G.fetchTable(t).then(lignesDepuisColonnes); }
+    var tp = (await lg('_grist_Tables')).filter(function (x) { return x.tableId === TABLE_PUBLICS; })[0];
+    if (!tp) throw new Error('la table ' + TABLE_PUBLICS + ' manque : activez d\'abord le contrôle du vote');
+    var sections = await lg('_grist_Views_section');
+    var form = sections.filter(function (x) { return x.tableRef === tp.id && x.parentKey === 'form'; })[0];
+    var vueId, secId;
+    if (form) { vueId = form.parentId; secId = form.id; }
+    else {
+      var v = (await G.applyUserActions([['CreateViewSection', tp.id, 0, 'form', null, null]])).retValues[0];
+      vueId = v.viewRef; secId = v.sectionRef;
+      await G.applyUserActions([['UpdateRecord', '_grist_Views', vueId, { name: 'Formulaire de vote' }], ['UpdateRecord', '_grist_Views_section', secId, { title: 'Voter' }]]);
+    }
+    // Champs du formulaire : seulement ce qui sert à voter (ni date d'envoi, ni critère).
+    var cols = (await lg('_grist_Tables_column')).filter(function (c) { return c.parentId === tp.id; });
+    function ref(id) { return (cols.filter(function (c) { return c.colId === id; })[0] || {}).id; }
+    var utiles = ['Consultation', 'Proposition', 'Valeur', 'Code', 'Courriel'];
+    var champs = (await lg('_grist_Views_section_field')).filter(function (f) { return f.parentId === secId; });
+    var acts = [];
+    if (!form) champs.forEach(function (f) { if (f.colRef === ref('Envoye_le') || f.colRef === ref('Critere')) acts.push(['RemoveRecord', '_grist_Views_section_field', f.id]); });
+    utiles.forEach(function (c, k) { if (ref(c) && !champs.some(function (f) { return f.colRef === ref(c); })) acts.push(['AddRecord', '_grist_Views_section_field', null, { parentId: secId, colRef: ref(c), parentPos: 100 + k }]); });
+    if (acts.length) await G.applyUserActions(acts);
+    if (!form) {
+      champs = (await lg('_grist_Views_section_field')).filter(function (f) { return f.parentId === secId; });
+      var feuilles = champs.filter(function (f) { return utiles.some(function (c) { return ref(c) === f.colRef; }); }).map(function (f) { return { id: idAleatoire(), type: 'Field', leaf: f.id }; });
+      await G.applyUserActions([['UpdateRecord', '_grist_Views_section', secId, { layoutSpec: JSON.stringify({ id: idAleatoire(), type: 'Layout', children: [
+        { id: idAleatoire(), type: 'Paragraph', text: '# **Formulaire de vote**', alignment: 'center' },
+        { id: idAleatoire(), type: 'Paragraph', text: 'Formulaire technique : la page de vote au design de l\'État y envoie les votes. Utilisez plutôt le lien de vote de la consultation.', alignment: 'center' },
+        { id: idAleatoire(), type: 'Section', children: [{ id: idAleatoire(), type: 'Paragraph', text: '## **Voter**' }].concat(feuilles) },
+        { id: idAleatoire(), type: 'Submit' }] }) }]]);
+    }
+    // Publication du formulaire (comme le bouton « Publier » de Grist).
+    var page = (await lg('_grist_Pages')).filter(function (p) { return p.viewRef === vueId; })[0];
+    var partage = page && page.shareRef ? (await lg('_grist_Shares')).filter(function (x) { return x.id === page.shareRef; })[0] : null;
+    if (!partage) {
+      var lienId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+      var sid = (await G.applyUserActions([['AddRecord', '_grist_Shares', null, { linkId: lienId, options: JSON.stringify({ publish: true }) }]])).retValues[0];
+      await G.applyUserActions([['UpdateRecord', '_grist_Pages', page.id, { shareRef: sid }], ['UpdateRecord', '_grist_Views_section', secId, { shareOptions: JSON.stringify({ form: true, publish: true }) }]]);
+      partage = (await lg('_grist_Shares')).filter(function (x) { return x.id === sid; })[0];
+    }
+    // Adresse du document : origine et organisation lues dans l'adresse de l'API donnée par Grist.
+    var jeton = await G.getAccessToken({ readOnly: true });
+    var m = /^(https?:\/\/[^/]+)(\/o\/[^/]+)?\/api\/docs\//.exec(jeton.baseUrl);
+    if (!m) throw new Error('adresse du document non reconnue');
+    var lienGrist = m[1] + (m[2] || '') + '/forms/' + partage.linkId + '/' + secId;
+    // Réglages du questionnaire : colonne technique de la table, comme le fait l'éditeur de grist-questionnaire.
+    var config = configQuestionnaireVote(lienGrist), desc = JSON.stringify(config);
+    var colConfig = cols.filter(function (c) { return c.colId === 'Config_questionnaire'; })[0];
+    await G.applyUserActions([colConfig ? ['ModifyColumn', TABLE_PUBLICS, 'Config_questionnaire', { description: desc }] : ['AddColumn', TABLE_PUBLICS, 'Config_questionnaire', { type: 'Text', label: 'Config_questionnaire', description: desc }]]);
+    cols = (await lg('_grist_Tables_column')).filter(function (c) { return c.parentId === tp.id; });
+    champs = (await lg('_grist_Views_section_field')).filter(function (f) { return f.parentId === secId; });
+    if (!champs.some(function (f) { return f.colRef === ref('Config_questionnaire'); })) await G.applyUserActions([['AddRecord', '_grist_Views_section_field', null, { parentId: secId, colRef: ref('Config_questionnaire'), parentPos: 200 }]]);
+    // Page d'édition du questionnaire (une seule).
+    var customs = sections.filter(function (x) { return x.tableRef === tp.id && x.parentKey === 'custom' && /editeur\.html/.test(x.options || ''); });
+    if (!customs.length) {
+      var ev = (await G.applyUserActions([['CreateViewSection', tp.id, 0, 'custom', null, null]])).retValues[0];
+      await G.applyUserActions([['UpdateRecord', '_grist_Views', ev.viewRef, { name: 'Éditeur du formulaire de vote' }],
+        ['UpdateRecord', '_grist_Views_section', ev.sectionRef, { title: 'Éditeur du widget', options: JSON.stringify({ customView: JSON.stringify({ mode: 'url', url: URL_QUESTIONNAIRE + 'editeur.html', access: 'full', pluginId: '', sectionId: '', widgetDef: null, renderAfterReady: false, widgetId: null, widgetOptions: null, columnsMapping: null }) }) }]]);
+    }
+    // Lien « Voter » de la page publique, enregistré dans les réglages de l'outil.
+    var lienVoteNouveau = URL_QUESTIONNAIRE + 'formulaire.html?grist=' + encodeURIComponent(lienGrist) + '&pre_Consultation={consultation}';
+    var r = JSON.parse(JSON.stringify(reglages || {}));
+    r.publication = Object.assign({}, r.publication, { lienVote: lienVoteNouveau });
+    var nomCol = meta.nomColConfig || NOM_COLONNE_CONFIG;
+    await G.applyUserActions((meta.colConfig ? [] : [['AddColumn', 'Consultations', nomCol, { type: 'Text', label: nomCol }]]).concat([['ModifyColumn', 'Consultations', nomCol, { description: JSON.stringify(r) }]]));
+    meta.colConfig = true; meta.nomColConfig = nomCol;
+    appliquerReglages(r);
+    if (brouillonReglages) brouillonReglages.publication = Object.assign({}, brouillonReglages.publication, { lienVote: lienVoteNouveau });
+    var mm = await Promise.all([G.fetchTable('_grist_Tables'), G.fetchTable('_grist_Tables_column'), G.fetchTable('_grist_Views_section')]);
+    meta.tables = lignesDepuisColonnes(mm[0]); meta.colonnes = lignesDepuisColonnes(mm[1]); meta.sections = lignesDepuisColonnes(mm[2]);
+    return lienVoteNouveau;
+  }
   function blocVoteControle() {
     var h = '<h2 class="fr-h5 fr-mt-4w">Identification des votes sur la page publique</h2>' +
       '<p class="fr-text--sm">Quand le vote passe par une page publique, Grist ne sait pas qui vote. Choisissez, consultation par consultation, comment reconnaître les votantes et les votants. Plus le niveau est strict, plus il demande de préparation. Un vote non reconnu est ignoré.</p>' +
@@ -1054,7 +1170,15 @@
       NIVEAUX.map(function (n) { return '<option value="' + esc(n.id) + '"' + (n.id === niv.id ? ' selected' : '') + '>' + esc(n.titre) + '</option>'; }).join('') + '</select></div>' +
       '<p class="fr-text--sm"><strong>Limite de ce niveau :</strong> ' + esc(niv.limite) + '</p>';
     var champs = { 'Ouvert': 'Consultation, Proposition et Valeur', 'Courriel déclaré': 'Consultation, Proposition, Valeur et Courriel (obligatoire)', 'Code commun': 'Consultation, Proposition, Valeur et Code (obligatoire)', 'Code individuel': 'Consultation, Proposition, Valeur et Code (obligatoire)', 'Compte Grist': 'aucun : le vote se fait dans Grist, avec le compte de la personne' };
-    h += '<p class="fr-text--sm"><strong>Formulaire de vote</strong> : publiez-le sur la table <code>' + TABLE_PUBLICS + '</code>, jamais sur <code>Votes</code>, et demandez les champs : ' + esc(champs[niv.id]) + '.</p>';
+    h += '<p class="fr-text--sm"><strong>Formulaire de vote</strong> : il écrit dans la table <code>' + TABLE_PUBLICS + '</code>, jamais dans <code>Votes</code>, avec les champs : ' + esc(champs[niv.id]) + '. Un formulaire de dépôt de propositions n\'est pas un formulaire de vote : il écrit dans la table <code>Propositions</code> et ne compte aucun vote.</p>';
+    if (niv.id !== 'Compte Grist') {
+      var enPlace = formulaireVotePublie() && !!lienVote(cons);
+      h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm">' + (enPlace
+        ? 'Le formulaire de vote est en place : la page publique propose un bouton « Voter » vers le questionnaire au design de l\'État. Après un changement de niveau, d\'une consultation ou de son titre, mettez-le à jour.'
+        : 'Un clic crée le formulaire de vote : formulaire Grist publié sur <code>' + TABLE_PUBLICS + '</code>, questionnaire au design de l\'État (consultation et proposition déjà choisies, code ou courriel selon le niveau de chaque consultation) et lien « Voter » de la page publique.') + '</p></div>' +
+        '<button type="button" class="fr-btn' + (enPlace ? ' fr-btn--secondary' : '') + '" data-vc="formulaire">' + (enPlace ? 'Mettre à jour le formulaire de vote' : 'Créer le formulaire de vote') + '</button>';
+      if (vc.lienFormulaire) h += '<div class="fr-input-group fr-mt-2w"><label class="fr-label" for="vc-lien-formulaire">Lien du formulaire de vote (enregistré dans l\'onglet Publication)</label><input class="fr-input" type="text" readonly id="vc-lien-formulaire" value="' + esc(vc.lienFormulaire) + '"></div>';
+    }
     if (formulairePublieSurVotes()) {
       h += '<div class="fr-alert fr-alert--warning fr-alert--sm fr-mb-2w"><p>Un formulaire Grist est publié sur la table <code>Votes</code>. Grist laisse un formulaire publié écrire toutes les colonnes de sa table, y compris <code>Votant</code> : n\'importe qui peut alors voter au nom d\'une autre personne, même au niveau <em>Compte Grist</em>. Dépubliez-le et publiez le formulaire sur <code>' + TABLE_PUBLICS + '</code>.</p></div>';
     }
@@ -1120,6 +1244,7 @@
       }
       var a = b.getAttribute('data-vc');
       if (a === 'activer') activerVoteControle(b);
+      else if (a === 'formulaire') creerFormulaireVote(b);
       else if (a === 'generer') genererCodes();
       else if (a === 'commun') genererCodeCommun();
       else if (a === 'csv') telechargerCodes();
