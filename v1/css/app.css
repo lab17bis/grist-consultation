@@ -33,6 +33,13 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 .gd-prop { display: flex; flex-direction: column; border: 1px solid var(--border-default-grey); background: var(--background-default-grey); }
 .gd-prop__image { aspect-ratio: 16 / 9; overflow: hidden; background: var(--background-alt-grey); }
 .gd-prop__image img { width: 100%; height: 100%; object-fit: cover; }
+.gd-prop__vide { display: flex; align-items: center; justify-content: center; color: var(--text-title-grey); font-weight: 700; text-align: center; padding: 1rem; }
+.gd-vide--0 { background: var(--blue-france-950-100, #e3e3fd); }
+.gd-vide--1 { background: var(--green-menthe-950-100, #e3e3fd); }
+.gd-vide--2 { background: var(--yellow-tournesol-950-100, #e3e3fd); }
+.gd-vide--3 { background: var(--purple-glycine-950-100, #e3e3fd); }
+.gd-vide--4 { background: var(--pink-tuile-950-100, #e3e3fd); }
+.gd-vide--5 { background: var(--green-emeraude-950-100, #e3e3fd); }
 .gd-prop__corps { padding: 1rem 1rem 0; flex: 1; }
 .gd-prop__badges { margin-bottom: .5rem; }
 .gd-prop__titre { margin-bottom: .25rem; }

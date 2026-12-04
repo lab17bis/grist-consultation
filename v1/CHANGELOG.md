@@ -3,6 +3,9 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-04 (images des propositions)
+- Une proposition sans image affiche une pastille de couleur « Proposition A », « Proposition B »… (lettre selon l'ordre dans la consultation). Une image qui ne se charge pas (adresse morte, pièce jointe absente) est remplacée par la même pastille sur la carte, et retirée sur la fiche.
+
 ## 2026-12-03 (un seul menu pour voter)
 - Un seul lien de formulaire pour toutes les consultations : à chaque ouverture du widget (personne pouvant modifier le document), les questions Code et Courriel du questionnaire de vote sont recalculées d'après le niveau de chaque consultation. Une consultation ajoutée, renommée ou changée de niveau est prise en compte sans rien refaire ; le lien publié et les réglages faits dans l'éditeur ne bougent pas. La liste des propositions reste filtrée à chaque ouverture du lien (calcul au moment du clic).
 - Correction : le questionnaire de vote étant commun à toutes les consultations, il est mis à jour à chaque choix de niveau (avant, choisir un code pour une deuxième consultation n'ajoutait pas la question du code). Une vue d'ensemble liste la façon de voter de chaque consultation.

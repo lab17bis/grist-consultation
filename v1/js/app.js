@@ -411,11 +411,31 @@
     if (Array.isArray(v) && typeof v[0] === 'number') return v[0];
     return null;
   }
+  // Sans image (ou si elle ne se charge pas), la carte montre une pastille de couleur « Proposition A », « Proposition B »…
+  var COULEURS_VIDE = ['blue-france', 'green-menthe', 'yellow-tournesol', 'purple-glycine', 'pink-tuile', 'green-emeraude'];
+  function lettreProposition(p) {
+    var ids = propositionsDe(num(p.Consultation), true).map(function (x) { return x.id; }).sort(function (a, b) { return a - b; });
+    var n = Math.max(0, ids.indexOf(p.id)), l = '';
+    do { l = String.fromCharCode(65 + n % 26) + l; n = Math.floor(n / 26) - 1; } while (n >= 0);
+    return l;
+  }
+  function blocVide(p, classe) {
+    return '<div class="' + classe + ' gd-prop__vide gd-vide--' + (p.id % COULEURS_VIDE.length) + '" role="img" aria-label="Proposition ' + lettreProposition(p) + '"><span>Proposition ' + lettreProposition(p) + '</span></div>';
+  }
   function blocImage(p, classe) {
     var src = adresse(p.Image), pj = pieceJointe(p);
-    if (!src && !pj) return '';
-    return '<div class="' + classe + '"><img class="fr-responsive-img" alt="" ' + (src ? 'src="' + esc(src) + '"' : 'data-piece="' + pj + '"') + '></div>';
+    if (!src && !pj) return classe === 'gd-prop__image' ? blocVide(p, classe) : '';
+    return '<div class="' + classe + '" data-p="' + p.id + '"><img class="fr-responsive-img" alt="" ' + (src ? 'src="' + esc(src) + '"' : 'data-piece="' + pj + '"') + '></div>';
   }
+  // Image qui ne se charge pas (adresse morte, pièce jointe absente) : on remplace par la pastille, ou on retire le bloc sur la fiche.
+  app.addEventListener('error', function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.parentNode || !img.parentNode.hasAttribute('data-p')) return;
+    var bloc = img.parentNode, p = data.Propositions.filter(function (x) { return String(x.id) === bloc.getAttribute('data-p'); })[0];
+    if (!p) return;
+    if (/gd-prop__image/.test(bloc.className)) bloc.outerHTML = blocVide(p, 'gd-prop__image');
+    else bloc.parentNode.removeChild(bloc);
+  }, true);
   function chargerImages() {
     var imgs = app.querySelectorAll('img[data-piece]');
     if (!imgs.length || DEMO) return;
