@@ -939,7 +939,7 @@
   // Modération : les propositions envoyées par le formulaire public attendent dans la table Propositions_publiques.
   // « Rendre visible » les copie dans Propositions ; « Écarter » les met de côté. Rien n'est publié sans une personne qui gère.
   function propositionDepuisDepot(d) {
-    var ch = { Consultation: num(d.Consultation), Titre: d.Titre || '', Description: d.Description || '', Type: d.Type || L.types[0], Auteur: d.Auteur || '', Structure: d.Structure || '', Lien: d.Lien || '', Statut: L.statuts[0] };
+    var ch = { Consultation: num(d.Consultation), Titre: d.Titre || '', Description: d.Description || '', Type: d.Type || L.types[0], Auteur: d.Auteur || '', Structure: d.Structure || '', Lien: d.Lien || '', Statut: L.statuts[0], Deposee_par: d.Auteur || 'Formulaire public' };
     champsPerso().forEach(function (c) { var v = d[c.id]; if (v !== undefined && v !== null && v !== '') ch[c.id] = v; });
     return ch;
   }
