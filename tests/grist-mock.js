@@ -41,6 +41,24 @@
     doc[t].lignes.push(l);
     return id;
   }
+  // Tables système minimales pour les formulaires : vues, sections, champs de section, pages, partages.
+  var SYS = { _grist_Views: [], _grist_Views_section: [], _grist_Views_section_field: [], _grist_Pages: [], _grist_Shares: [] };
+  if (M.sys) Object.keys(SYS).forEach(function (k) { SYS[k] = M.sys[k] || []; });
+  M.sys = SYS;
+  // M.sections (facultatif) : sections déjà présentes, au format colonnes de l'API.
+  if (M.sections && M.sections.id) M.sections.id.forEach(function (id, i) { var l = {}; Object.keys(M.sections).forEach(function (k) { l[k] = M.sections[k][i]; }); SYS._grist_Views_section.push(l); });
+  function sysEnColonnes(t) {
+    var lignes = SYS[t], cles = { id: 1 };
+    lignes.forEach(function (l) { Object.keys(l).forEach(function (k) { cles[k] = 1; }); });
+    var r = {}; Object.keys(cles).forEach(function (k) { r[k] = lignes.map(function (l) { return l[k] === undefined ? null : l[k]; }); });
+    return r;
+  }
+  function sysId(t) { return SYS[t].reduce(function (m, l) { return Math.max(m, l.id); }, 0) + 1; }
+  function colRefs(tableRef) {
+    var m = meta(), noms = m._grist_Tables_column; var res = [];
+    noms.id.forEach(function (id, i) { if (noms.parentId[i] === tableRef) res.push({ id: id, colId: noms.colId[i] }); });
+    return res;
+  }
   var abonnes = { records: [], record: [], options: [] };
   function notifier() {
     var t = M.table; if (!t || !doc[t]) return;
@@ -50,7 +68,7 @@
   var docApi = {
     fetchTable: function (t) {
       if (t === '_grist_Tables' || t === '_grist_Tables_column') return Promise.resolve(meta()[t]);
-      if (t === '_grist_Views_section') return M.sections ? Promise.resolve(M.sections) : Promise.reject(new Error('Table not found'));
+      if (SYS[t]) return Promise.resolve(sysEnColonnes(t));
       if (!doc[t]) return Promise.reject(new Error('Table not found "' + t + '"'));
       return Promise.resolve(colonnes(t));
     },
@@ -62,6 +80,20 @@
         actions.forEach(function (a) {
           M.journal.push(a[0] + ' ' + a[1]);
           var t = a[1];
+          if (a[0] === 'CreateViewSection') {
+            var vid = sysId('_grist_Views'); SYS._grist_Views.push({ id: vid, name: 'Table' });
+            var sid = sysId('_grist_Views_section'); SYS._grist_Views_section.push({ id: sid, tableRef: t, parentId: vid, parentKey: a[3], title: '', shareOptions: '', options: '', layoutSpec: '' });
+            SYS._grist_Pages.push({ id: sysId('_grist_Pages'), viewRef: vid, shareRef: 0 });
+            if (a[3] === 'form') colRefs(t).forEach(function (c) { SYS._grist_Views_section_field.push({ id: sysId('_grist_Views_section_field'), parentId: sid, colRef: c.id }); });
+            ret.push({ tableRef: t, viewRef: vid, sectionRef: sid }); return;
+          }
+          if (SYS[t]) {
+            if (a[0] === 'AddRecord') { var nl = Object.assign({ id: sysId(t) }, a[3]); SYS[t].push(nl); ret.push(nl.id); }
+            else if (a[0] === 'UpdateRecord') { var sl = SYS[t].filter(function (x) { return x.id === a[2]; })[0]; if (!sl) throw new Error('ligne système absente'); Object.assign(sl, a[3]); ret.push(null); }
+            else if (a[0] === 'RemoveRecord') { SYS[t] = SYS[t].filter(function (x) { return x.id !== a[2]; }); ret.push(null); }
+            else throw new Error('action système non simulée : ' + a[0]);
+            return;
+          }
           switch (a[0]) {
             case 'AddTable':
               if (doc[t]) throw new Error('table existe : ' + t);
@@ -74,6 +106,7 @@
             case 'AddRecord': ret.push(ajouter(t, a[3] || {})); break;
             case 'BulkAddRecord': ret.push(a[2].map(function (x, i) { var ch = {}; Object.keys(a[3]).forEach(function (k) { ch[k] = a[3][k][i]; }); return ajouter(t, ch); })); break;
             case 'UpdateRecord': { var l = doc[t].lignes.filter(function (x) { return x.id === a[2]; })[0]; if (!l) throw new Error('ligne absente'); Object.assign(l, a[3]); ret.push(null); break; }
+            case 'BulkUpdateRecord': a[2].forEach(function (id, i) { var l = doc[t].lignes.filter(function (x) { return x.id === id; })[0]; if (!l) throw new Error('ligne absente'); Object.keys(a[3]).forEach(function (k) { l[k] = a[3][k][i]; }); }); ret.push(null); break;
             case 'RemoveRecord': doc[t].lignes = doc[t].lignes.filter(function (x) { return x.id !== a[2]; }); ret.push(null); break;
             default: throw new Error('action non simulée : ' + a[0]);
           }

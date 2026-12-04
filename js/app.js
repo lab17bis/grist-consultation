@@ -30,6 +30,9 @@
     'Notation': 'Notez chaque proposition de 1 à 5 sur chaque critère. Le classement tient compte du poids des critères.'
   };
   var PHASES = ['Dépôt et vote', 'Dépôt seulement', 'Vote seulement', 'Close'];
+  // Les valeurs stockées ne changent pas (les documents existants et le code s'y appuient) : seul l'affichage est renommé.
+  var LIBELLE_PHASE = { 'Dépôt et vote': 'Contributions et avis', 'Dépôt seulement': 'Appel à contributions', 'Vote seulement': 'Appel à avis', 'Close': 'Clos' };
+  function libellePhase(v) { return LIBELLE_PHASE[v] || v; }
   var VISIBILITES = ['Toujours', 'Après avoir voté', 'À la clôture'];
   var COULEURS_TYPE = ['purple-glycine', 'green-menthe', 'blue-ecume', 'orange-terre-battue', 'yellow-tournesol', 'pink-macaron', 'green-bourgeon', 'brown-caramel'];
   var COULEUR_STATUT = { 'À l\'étude': 'info', 'Retenue': 'success', 'En cours': 'new', 'Réalisée': 'success', 'Non retenue': 'warning' };
@@ -41,6 +44,9 @@
   // Votes envoyés par le formulaire public (grist-questionnaire). Jamais la table Votes : un formulaire Grist publié
   // peut écrire toutes les colonnes de sa table, y compris Votant, sans que les règles d'accès s'appliquent.
   var TABLE_PUBLICS = 'Votes_publics';
+  // Propositions envoyées par le formulaire public : table à part, car un formulaire Grist publié peut écrire toutes les colonnes de sa table.
+  // Elles n'entrent dans Propositions que par « Rendre visible » (modération).
+  var TABLE_DEPOTS = 'Propositions_publiques';
   var CODE_COMMUN = 'Code commun';   // valeur de Codes_vote.Destinataire pour le code partagé par tout le monde
   // Niveaux d'identification du vote sur la page publique, du plus ouvert au plus strict (colonne Consultations.Identification).
   var NIVEAUX = [
@@ -149,6 +155,7 @@
           return c;
         });
       });
+      data.Propositions_publiques = (json.Propositions_publiques || []).map(function (l) { var c = Object.assign({}, l); if (typeof c.Envoye_le === 'string') { var m = c.Envoye_le.match(/^J([+-]\d+)$/); c.Envoye_le = m ? auj + 86400 * (+m[1]) : saisieVersDate(c.Envoye_le); } return c; });
       moi = { email: 'vous@exemple.fr', nom: 'Vous (démonstration)' };
     });
   }
@@ -176,6 +183,9 @@
     lectures.push(grist.docApi.fetchTable(TABLE_PUBLICS).then(function (c) { data.Votes_publics = lignesDepuisColonnes(c); }).catch(function () { data.Votes_publics = []; }));
     lectures.push(PUBLIC ? Promise.resolve().then(function () { data.Codes_vote = []; }) :
       grist.docApi.fetchTable(TABLE_CODES).then(function (c) { data.Codes_vote = lignesDepuisColonnes(c); }).catch(function () { data.Codes_vote = []; }));
+    // Dépôts du formulaire public en attente de modération : jamais lus par la page publique.
+    lectures.push(PUBLIC ? Promise.resolve().then(function () { data.Propositions_publiques = []; }) :
+      grist.docApi.fetchTable(TABLE_DEPOTS).then(function (c) { data.Propositions_publiques = lignesDepuisColonnes(c); }).catch(function () { data.Propositions_publiques = []; }));
     // Projets de grist-projet (table Projets, facultative) : une proposition retenue peut y devenir un projet. Jamais lue par la page publique.
     lectures.push(PUBLIC ? Promise.resolve().then(function () { data.Projets = []; }) :
       grist.docApi.fetchTable('Projets').then(function (c) { data.Projets = lignesDepuisColonnes(c); }).catch(function () { data.Projets = []; }));
@@ -209,7 +219,15 @@
     }
   }
 
-  function charger() { return (DEMO ? chargerDemo() : chargerGrist()).then(indexer).then(function () { if (!DEMO && !PUBLIC) { gelerVotesPublics(); resynchroniserQuestionnaireVote(); } }); }
+  // Page publique : seules les consultations cochées « Publique » sont montrées, avec leurs propositions et critères
+  // (colonne Publique absente : toutes). C'est un filtre d'affichage, pas une protection : voir l'onglet Gérer.
+  function filtrerPublic() {
+    if (!PUBLIC) return;
+    data.Consultations = (data.Consultations || []).filter(function (c) { return c.Publique !== false; });
+    var ok = {}; data.Consultations.forEach(function (c) { ok[c.id] = true; });
+    ['Propositions', 'Criteres', 'Votes'].forEach(function (t) { data[t] = (data[t] || []).filter(function (l) { return ok[num(l.Consultation)]; }); });
+  }
+  function charger() { return (DEMO ? chargerDemo() : chargerGrist()).then(filtrerPublic).then(indexer).then(function () { if (!DEMO && !PUBLIC) { gelerVotesPublics(); resynchroniserQuestionnaireVote(); resynchroniserQuestionnaireDepot(); } }); }
   // Le formulaire de vote est unique : ses questions Code et Courriel dépendent du niveau de chaque consultation.
   // Une consultation ajoutée ou un niveau changé met donc le questionnaire à jour tout seul (sans toucher au lien publié).
   var syncVoteEnCours = false;
@@ -251,7 +269,7 @@
   }
   function indexer() {
     idx = {};
-    TABLES.forEach(function (t) { idx[t] = {}; (data[t] || []).forEach(function (l) { idx[t][l.id] = l; }); });
+    TABLES.concat([TABLE_DEPOTS]).forEach(function (t) { idx[t] = {}; (data[t] || []).forEach(function (l) { idx[t][l.id] = l; }); });
   }
 
   // Identification : la personne ajoute une ligne à Votants, dont les colonnes Email et Nom sont
@@ -293,8 +311,12 @@
   }
 
   function consultation(id) { return (idx.Consultations || {})[id]; }
+  // Une proposition masquée est cachée aux participants et ne reçoit aucun vote.
+  function masquee(p) { return !!p.Masquee; }
+  // Dépôts reçus par le formulaire public (table Propositions_publiques), pas encore traités : ils attendent la modération.
+  function aModerer(cid) { return (data.Propositions_publiques || []).filter(function (d) { return num(d.Consultation) === cid && !d.Traitee; }); }
   function propositionsDe(cid, toutes) {
-    return data.Propositions.filter(function (p) { return num(p.Consultation) === cid && (toutes || !p.Masquee); });
+    return data.Propositions.filter(function (p) { return num(p.Consultation) === cid && (toutes || !masquee(p)); });
   }
   function criteresDe(cid) { return data.Criteres.filter(function (c) { return num(c.Consultation) === cid; }).sort(function (a, b) { return a.id - b.id; }); }
   // Une proposition est soumise au vote sauf si sa case « Sans_vote » est cochée (colonne absente ou vide : soumise).
@@ -321,8 +343,8 @@
     return v === 'Toujours' || (v === 'Après avoir voté' && aVote(c));
   }
   function phaseTexte(c) {
-    if (echue(c) && c.Phase !== 'Close') return 'Close (échéance passée)';
-    return c.Phase || PHASES[0];
+    if (echue(c) && c.Phase !== 'Close') return 'Clos (échéance passée)';
+    return libellePhase(c.Phase || PHASES[0]);
   }
 
   // Classement : somme des soutiens ou des points, ou moyenne pondérée des notes.
@@ -526,7 +548,7 @@
     var attrs = (o.cle ? ' data-brouillon="' + o.cle + '" data-champ="' + o.champ + '"' : '') + (o.attrs ? ' ' + o.attrs : '');
     return '<div class="fr-select-group"><label class="fr-label" for="' + id + '">' + esc(lib) + (o.aide ? '<span class="fr-hint-text">' + esc(o.aide) + '</span>' : '') + '</label>' +
       '<select class="fr-select" id="' + id + '"' + attrs + '>' + (o.vide !== undefined ? '<option value="">' + esc(o.vide) + '</option>' : '') +
-      options.map(function (x) { return '<option' + (x === val ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></div>';
+      options.map(function (x) { return '<option value="' + esc(x) + '"' + (x === val ? ' selected' : '') + '>' + esc((o.libelles && o.libelles[x]) || x) + '</option>'; }).join('') + '</select></div>';
   }
 
   // --- Accueil --------------------------------------------------------------
@@ -581,6 +603,12 @@
     return '<div class="fr-callout gd-bandeau"><p class="fr-callout__text">' + (pourProp ? 'Pour voter pour cette proposition, répondez au questionnaire : elle y est déjà choisie. ' : 'Pour voter ou déposer une proposition, répondez au questionnaire. ') + esc(niveauDe(c).public) + '</p>' +
       '<a class="fr-btn fr-mt-1w" href="' + esc(lien) + '" target="_blank" rel="noopener" title="' + (pourProp ? 'Voter pour cette proposition' : 'Voter') + ' - nouvelle fenêtre">' + (pourProp ? 'Voter pour cette proposition' : 'Voter') + '</a></div>';
   }
+  function appelDepot(c) {
+    var u = lienDepot(c);
+    if (!PUBLIC || !u || !depotOuvert(c)) return '';
+    return '<div class="fr-callout gd-bandeau"><p class="fr-callout__text">Vous avez une idée ? Déposez votre proposition : elle sera relue avant d\'être publiée.</p>' +
+      '<a class="fr-btn fr-mt-1w" href="' + esc(u) + '" target="_blank" rel="noopener" title="Déposer une proposition - nouvelle fenêtre">Déposer une proposition</a></div>';
+  }
   function lienVoteCarte(c, p) {
     if (!PUBLIC || !lienVote(c) || !voteOuvert(c) || c.Mode === 'Notation' || !soumise(p)) return '';
     return '<a class="fr-btn fr-btn--sm fr-btn--secondary" href="' + esc(lienVoteProposition(c, p)) + '" target="_blank" rel="noopener" title="Voter pour ' + esc(p.Titre || 'cette proposition') + ' - nouvelle fenêtre">Voter<span class="fr-sr-only"> : ' + esc(p.Titre) + '</span></a>';
@@ -604,7 +632,8 @@
       '<div class="gd-titre-ligne"><div><h1 class="fr-h3">' + esc(c.Titre || 'Consultation sans titre') + '</h1>' +
       (c.Question ? '<p class="fr-text--lead gd-question">' + esc(c.Question) + '</p>' : '') +
       '<p class="gd-meta">' + esc(infos.join(' · ')) + '</p></div>' +
-      '<ul class="fr-badges-group"><li>' + badge(phaseTexte(c), close(c) ? '' : 'success') + '</li><li>' + badge(c.Mode || MODES[0], 'info') + '</li></ul></div>' +
+      '<ul class="fr-badges-group"><li>' + badge(phaseTexte(c), close(c) ? '' : 'success') + '</li><li>' + badge(c.Mode || MODES[0], 'info') + '</li>' +
+      (!PUBLIC && !lectureSeule && aModerer(c.id).length ? '<li><a class="fr-badge fr-badge--warning fr-badge--sm" href="#/c/' + c.id + '/gerer">' + aModerer(c.id).length + ' à modérer</a></li>' : '') + '</ul></div>' +
       (c.Description ? '<div class="gd-description">' + texteMultiligne(c.Description) + '</div>' : '') +
       '<nav class="gd-onglets" aria-label="Sections de la consultation"><ul class="fr-btns-group fr-btns-group--inline-sm fr-btns-group--sm">' +
       onglets.map(function (o) {
@@ -690,17 +719,17 @@
     var extrait = String(p.Description || '');
     if (extrait.length > 180) extrait = extrait.slice(0, 177).replace(/\s+\S*$/, '') + '…';
     return '<article class="gd-prop">' + blocImage(p, 'gd-prop__image') +
-      '<div class="gd-prop__corps"><ul class="fr-badges-group gd-prop__badges"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (p.Masquee ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) && voteOuvert(c) && !p.Masquee ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
+      '<div class="gd-prop__corps"><ul class="fr-badges-group gd-prop__badges"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (masquee(p) ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) && voteOuvert(c) && !masquee(p) ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
       '<h2 class="fr-h6 gd-prop__titre"><a href="#/c/' + c.id + '/p/' + p.id + '">' + esc(p.Titre || 'Sans titre') + '</a></h2>' +
       (auteur ? '<p class="gd-meta">' + esc(auteur) + '</p>' : '') +
       (extrait ? '<p class="fr-text--sm gd-prop__extrait">' + esc(extrait) + '</p>' : '') + '</div>' +
-      '<div class="gd-prop__pied">' + (p.Masquee ? '' : controleVote(c, p, r) + lienVoteCarte(c, p)) + (r ? '<span class="gd-score">' + esc(scoreTexte(c, r)) + '</span>' : '') + '</div></article>';
+      '<div class="gd-prop__pied">' + (masquee(p) ? '' : controleVote(c, p, r) + lienVoteCarte(c, p)) + (r ? '<span class="gd-score">' + esc(scoreTexte(c, r)) + '</span>' : '') + '</div></article>';
   }
 
   function vuePropositions(c) {
     var f = etat.filtres[c.id] = etat.filtres[c.id] || {};
     // Propositions masquées : seules celles que Grist envoie au widget (règles d'accès) peuvent être affichées, sur demande. Jamais en page publique.
-    var masquees = PUBLIC ? [] : propositionsDe(c.id, true).filter(function (p) { return p.Masquee; });
+    var masquees = PUBLIC ? [] : propositionsDe(c.id, true).filter(function (p) { return masquee(p); });
     var props = propositionsDe(c.id).concat(f.masq ? masquees : []);
     var res = resultatsVisibles(c) ? resultats(c) : [], rang = {};
     res.forEach(function (r) { rang[r.p.id] = r; });
@@ -726,12 +755,12 @@
     });
     var tris = [['hasard', 'Au hasard'], ['recentes', 'Plus récentes']];
     if (resultatsVisibles(c)) tris.push(['resultats', 'Classement']);
-    var h = bandeauVote(c) +
+    var h = bandeauVote(c) + appelDepot(c) +
       '<div class="gd-filtres">' +
       '<div class="fr-input-group"><label class="fr-label" for="f-q">Rechercher</label><input class="fr-input" type="search" id="f-q" value="' + esc(f.q || '') + '" data-filtre="q" data-c="' + c.id + '"></div>' +
       (types.length > 1 ? select('f-type', 'Type', f.type || '', types, { vide: 'Tous les types', attrs: 'data-filtre="type" data-c="' + c.id + '"' }) : '') +
       select('f-statut', 'Suite donnée', f.statut || '', L.statuts, { vide: 'Toutes', attrs: 'data-filtre="statut" data-c="' + c.id + '"' }) +
-      (props.some(function (p) { return !soumise(p) && !p.Masquee; }) ? '<div class="fr-select-group"><label class="fr-label" for="f-vote">Vote</label><select class="fr-select" id="f-vote" data-filtre="vote" data-c="' + c.id + '">' +
+      (props.some(function (p) { return !soumise(p) && !masquee(p); }) ? '<div class="fr-select-group"><label class="fr-label" for="f-vote">Vote</label><select class="fr-select" id="f-vote" data-filtre="vote" data-c="' + c.id + '">' +
         [['', 'Toutes'], ['oui', 'Soumises au vote'], ['non', 'Sans vote']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === (f.vote || '') ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' : '') +
       '<div class="fr-select-group"><label class="fr-label" for="f-tri">Ordre</label><select class="fr-select" id="f-tri" data-filtre="tri" data-c="' + c.id + '">' +
       tris.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === tri ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></div>' +
@@ -747,7 +776,7 @@
 
   function vueProposition(cid, pid) {
     var c = consultation(cid), p = (idx.Propositions || {})[pid];
-    if (!c || !p || num(p.Consultation) !== cid || (p.Masquee && PUBLIC)) return filAriane([['Consultations', '#/'], ['Introuvable', '']]) + '<p>Cette proposition n\'existe plus.</p>';
+    if (!c || !p || num(p.Consultation) !== cid || (masquee(p) && PUBLIC)) return filAriane([['Consultations', '#/'], ['Introuvable', '']]) + '<p>Cette proposition n\'existe plus.</p>';
     if (!DEMO) { try { grist.setCursorPos({ rowId: pid }); } catch (e) { /* liaison facultative */ } }
     var res = resultatsVisibles(c) ? resultats(c) : [], r = res.filter(function (x) { return x.p.id === pid; })[0];
     var rangN = r ? res.indexOf(r) + 1 : 0;
@@ -759,7 +788,7 @@
     var lien = adresse(p.Lien);
     var h = filAriane([['Consultations', '#/'], [c.Titre || 'Consultation', '#/c/' + c.id], [p.Titre || 'Proposition', '']]) + blocAlerte() +
       '<div class="gd-fiche"><div class="gd-fiche__principal">' +
-      '<ul class="fr-badges-group"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (p.Masquee ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
+      '<ul class="fr-badges-group"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (masquee(p) ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
       '<h1 class="fr-h3">' + esc(p.Titre || 'Sans titre') + '</h1>' + blocImage(p, 'gd-fiche__image') +
       (p.Description ? '<div class="gd-texte">' + texteMultiligne(p.Description) + '</div>' : '') +
       (lien ? '<p><a class="fr-link fr-icon-external-link-line fr-link--icon-right" href="' + esc(lien) + '" target="_blank" rel="noopener" title="' + esc(p.Lien) + ' - nouvelle fenêtre">En savoir plus</a></p>' : '') +
@@ -767,9 +796,9 @@
       '</div><aside class="gd-fiche__cote">' +
       (infos.length ? '<dl class="gd-infos">' + infos.map(function (i) { return '<dt>' + esc(i[0]) + '</dt><dd>' + esc(i[1]) + '</dd>'; }).join('') + '</dl>' : '') +
       (PUBLIC ? appelVote(c, p) : '') +
-      (p.Masquee ? '<p class="fr-text--sm gd-meta">Cette proposition est masquée : les participants ne la voient pas et elle ne reçoit aucun vote.</p>' : '') +
-      (voteOuvert(c) && !soumise(p) && !p.Masquee ? '<p class="fr-text--sm gd-meta">Cette proposition n\'est pas soumise au vote.</p>' : '') +
-      (voteOuvert(c) && !lectureSeule && soumise(p) && !p.Masquee ? '<h2 class="fr-h6">Votre vote</h2><p class="fr-text--sm">' + esc(AIDE_MODE[c.Mode] || AIDE_MODE.Soutien) + '</p>' + controleVote(c, p, r, true) : '') +
+      (masquee(p) ? '<p class="fr-text--sm gd-meta">Cette proposition est masquée : les participants ne la voient pas et elle ne reçoit aucun vote.</p>' : '') +
+      (voteOuvert(c) && !soumise(p) && !masquee(p) ? '<p class="fr-text--sm gd-meta">Cette proposition n\'est pas soumise au vote.</p>' : '') +
+      (voteOuvert(c) && !lectureSeule && soumise(p) && !masquee(p) ? '<h2 class="fr-h6">Votre vote</h2><p class="fr-text--sm">' + esc(AIDE_MODE[c.Mode] || AIDE_MODE.Soutien) + '</p>' + controleVote(c, p, r, true) : '') +
       (r ? '<h2 class="fr-h6 fr-mt-3w">Résultat</h2><p><strong>' + esc(scoreTexte(c, r)) + '</strong>' + (rangN ? ' · ' + rangN + '<sup>e</sup> sur ' + res.length : '') + '<br><span class="gd-meta">' + pluriel(r.votants, 'participant') + '</span></p>' +
         (r.details.length > 1 ? '<ul class="gd-criteres">' + r.details.map(function (d) { return '<li>' + esc(d.nom) + ' : ' + (d.moyenne === null ? '–' : arrondi(d.moyenne, 1).toLocaleString('fr-FR')) + '</li>'; }).join('') + '</ul>' : '') : '') +
       '</aside></div><p class="fr-mt-4w"><a class="fr-link fr-icon-arrow-left-line fr-link--icon-left" href="#/c/' + c.id + '">Retour aux propositions</a></p>';
@@ -902,11 +931,46 @@
     h += '<p class="fr-text--sm">Décochée, une proposition reste visible avec sa fiche et sa suite, mais sans vote : elle n\'entre ni dans le classement ni dans les points.</p><div class="gd-soumises">' +
       props.map(function (p) {
         var i = 'sv-' + p.id;
-        return '<div class="fr-checkbox-group fr-checkbox-group--sm"><input type="checkbox" id="' + i + '" data-soumise="' + p.id + '"' + (soumise(p) ? ' checked' : '') + '><label class="fr-label" for="' + i + '">' + esc(p.Titre || 'Sans titre') + (p.Masquee ? ' <span class="gd-meta">(masquée)</span>' : '') + '</label></div>';
+        return '<div class="fr-checkbox-group fr-checkbox-group--sm"><input type="checkbox" id="' + i + '" data-soumise="' + p.id + '"' + (soumise(p) ? ' checked' : '') + '><label class="fr-label" for="' + i + '">' + esc(p.Titre || 'Sans titre') + (masquee(p) ? ' <span class="gd-meta">(masquée)</span>' : '') + '</label></div>';
       }).join('') + '</div></section>';
     return h;
   }
 
+  // Modération : les propositions envoyées par le formulaire public attendent dans la table Propositions_publiques.
+  // « Rendre visible » les copie dans Propositions ; « Écarter » les met de côté. Rien n'est publié sans une personne qui gère.
+  function propositionDepuisDepot(d) {
+    var ch = { Consultation: num(d.Consultation), Titre: d.Titre || '', Description: d.Description || '', Type: d.Type || L.types[0], Auteur: d.Auteur || '', Structure: d.Structure || '', Lien: d.Lien || '', Statut: L.statuts[0] };
+    champsPerso().forEach(function (c) { var v = d[c.id]; if (v !== undefined && v !== null && v !== '') ch[c.id] = v; });
+    return ch;
+  }
+  function vueModeration(c) {
+    var h = '<section class="fr-mt-6w"><h2 class="fr-h5">Modération des dépôts</h2>';
+    var existe = DEMO ? (data.Propositions_publiques || []).length > 0 : tableExiste(TABLE_DEPOTS);
+    if (!existe) {
+      if (DEMO) return '';
+      return h + '<p class="fr-text--sm">Les propositions envoyées par un formulaire public arriveront ici, relues avant d\'être publiées. Ce formulaire se crée en un clic dans Réglages › Votes et dépôts (« Dépôt de propositions sans compte Grist »).</p></section>';
+    }
+    var att = aModerer(c.id);
+    h += '<p class="fr-text--sm">Une proposition envoyée par le formulaire public attend ici : les participants ne la voient pas tant que vous ne l\'avez pas rendue visible. Les dépôts faits dans ce widget sont visibles tout de suite.</p>';
+    if (!att.length) return h + '<p>Aucune proposition à modérer.</p></section>';
+    return h + '<p><strong>' + pluriel(att.length, 'proposition') + ' à modérer</strong></p><ul class="gd-moderer">' + att.map(function (d) {
+      return '<li class="gd-moderer__ligne"><div><strong>' + esc(d.Titre || 'Sans titre') + '</strong>' + (d.Auteur ? ' <span class="gd-meta">· ' + esc(d.Auteur) + '</span>' : '') +
+        (d.Description ? '<p class="fr-text--sm fr-mb-0">' + esc(String(d.Description).slice(0, 240)) + (String(d.Description).length > 240 ? '…' : '') + '</p>' : '') + '</div>' +
+        '<ul class="fr-btns-group fr-btns-group--inline fr-btns-group--sm"><li><button type="button" class="fr-btn fr-btn--sm" data-valider="' + d.id + '">Rendre visible<span class="fr-sr-only"> : ' + esc(d.Titre || '') + '</span></button></li>' +
+        '<li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary" data-rejeter="' + d.id + '">Écarter<span class="fr-sr-only"> : ' + esc(d.Titre || '') + '</span></button></li></ul></li>';
+    }).join('') + '</ul></section>';
+  }
+  // Visibilité sur la page publique. Filtre d'affichage seulement.
+  function vuePublication(c) {
+    var h = '<section class="fr-mt-6w"><h2 class="fr-h5">Page publique</h2>';
+    if (!DEMO && !colonne('Consultations', 'Publique')) {
+      return h + '<p class="fr-text--sm">Pour choisir, consultation par consultation, ce que montre la page publique, le widget ajoute la colonne <code>Publique</code> à la table Consultations. Sans elle, toutes les consultations sont montrées.</p>' +
+        '<button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-action="ajouter-colonne" data-col="Consultations.Publique">Ajouter la colonne</button></section>';
+    }
+    if (DEMO && c.Publique === undefined) return '';
+    return h + '<div class="fr-checkbox-group fr-checkbox-group--sm"><input type="checkbox" id="pub-' + c.id + '" data-publique="' + c.id + '"' + (c.Publique !== false ? ' checked' : '') + '><label class="fr-label" for="pub-' + c.id + '">Afficher cette consultation sur la page publique</label></div>' +
+      '<p class="fr-text--sm fr-mt-1w">Décochée, la page publique ne la montre pas. Attention : ce n\'est qu\'un filtre d\'affichage. Le partage public d\'un document Grist expose toutes ses tables à qui connaît l\'adresse ; seules les règles d\'accès de Grist protègent vraiment les données.</p></section>';
+  }
   function vueGerer(c) {
     var cle = 'gerer-' + (c ? c.id : 'n'), b = brouillon(cle);
     function v(k, d) { return b[k] !== undefined ? b[k] : (c && c[k] !== undefined && c[k] !== null ? c[k] : d); }
@@ -917,14 +981,14 @@
       champ('g-question', 'Question posée', v('Question', ''), { cle: cle, champ: 'Question', large: true, aide: 'Elle apparaît sous le titre.' }) +
       champ('g-desc', 'Présentation', v('Description', ''), { cle: cle, champ: 'Description', multiligne: true, lignes: 3, large: true, aide: 'Contexte, règles du jeu, ce qui sera fait des résultats.' }) +
       select('g-mode', 'Mode de vote', mode, MODES, { cle: cle, champ: 'Mode', aide: 'Soutien : boîte à idées, coups de cœur. Points ou choix unique : prioriser. Notation : comparer selon des critères.' }) +
-      select('g-phase', 'Étape', v('Phase', PHASES[0]), PHASES, { cle: cle, champ: 'Phase' }) +
+      select('g-phase', 'Étape', v('Phase', PHASES[0]), PHASES, { cle: cle, champ: 'Phase', libelles: LIBELLE_PHASE, aide: 'Appel à contributions : on recueille des propositions, sans vote. Appel à avis : on vote sur les propositions existantes, sans nouveau dépôt. Contributions et avis : les deux à la fois.' }) +
       champ('g-echeance', 'Clôture automatique le', dateVersSaisie(v('Echeance', null)), { cle: cle, champ: 'Echeance', type: 'date', aide: 'Facultatif. Après cette date, dépôt et vote sont fermés.' }) +
       select('g-resultats', 'Résultats visibles', v('Resultats', VISIBILITES[0]), VISIBILITES, { cle: cle, champ: 'Resultats', aide: 'Les cacher jusqu\'à la clôture évite que les premiers votes influencent les suivants.' }) +
       (mode === 'Vote par points' ? champ('g-points', 'Points par personne', v('Points', 5), { cle: cle, champ: 'Points', type: 'number', attrs: 'min="1"' }) +
         champ('g-max', 'Points au plus par proposition', v('Max_par_proposition', 3), { cle: cle, champ: 'Max_par_proposition', type: 'number', attrs: 'min="1"' }) : '') +
       '</div><ul class="fr-btns-group fr-btns-group--inline-md"><li><button type="submit" class="fr-btn">' + (c ? 'Enregistrer' : 'Créer la consultation') + '</button></li></ul></form>';
     if (c && (mode === 'Notation')) h += vueCriteres(c);
-    if (c) h += vueSoumises(c);
+    if (c) h += vueModeration(c) + vueSoumises(c) + vuePublication(c);
     if (c) {
       h += '<section class="fr-mt-6w"><h2 class="fr-h5">Supprimer la consultation</h2>';
       h += etat.suppression === 'c' + c.id ?
@@ -1227,12 +1291,217 @@
     if (brouillonReglages) brouillonReglages.publication = Object.assign({}, brouillonReglages.publication, { lienVote: lienVoteNouveau });
     return lienVoteNouveau;
   }
+  // --- Dépôt de propositions sans compte Grist : formulaire Grist publié sur Propositions_publiques + questionnaire ---
+  // Même parcours que le vote : un clic crée la table, le formulaire publié, l'éditeur du questionnaire et ses questions ;
+  // il reste à coller une fois le lien du formulaire. Les questions suivent ensuite les champs réglables (mise à jour automatique).
+  var dp = { message: null, etapeLien: false };
+  var CHAMPS_DEPOT = ['Consultation', 'Titre', 'Description', 'Type', 'Auteur', 'Structure', 'Lien'];
+  function colonnesDepots() {
+    var cols = [{ id: 'Consultation', type: 'Ref:Consultations' }, { id: 'Titre', type: 'Text' }, { id: 'Description', type: 'Text' }, Object.assign({ id: 'Type' }, choix(L.types)),
+      { id: 'Auteur', type: 'Text' }, { id: 'Structure', type: 'Text' }, { id: 'Lien', type: 'Text' }];
+    champsPerso().forEach(function (c) { cols.push(Object.assign({ id: c.id }, defColonnePerso(c))); });
+    return cols.concat([{ id: 'Envoye_le', type: 'DateTime:Europe/Paris', isFormula: false, formula: 'NOW()' }, { id: 'Traitee', type: 'Bool' }, { id: 'Ecartee', type: 'Bool' }]);
+  }
+  function lienDepot(c) {
+    var u = reglages.publication && reglages.publication.lienDepot;
+    return u ? String(u).replace(/\{consultation\}/g, c ? c.id : '') : '';
+  }
+  function lienGristDepotEnregistre() {
+    try { return new URL((reglages.publication && reglages.publication.lienDepot || '').replace(/\{consultation\}/g, '0')).searchParams.get('grist') || ''; } catch (e) { return ''; }
+  }
+  function formulaireDepotPublie() {
+    var t = meta.tables.filter(function (x) { return x.tableId === TABLE_DEPOTS; })[0];
+    if (!t || !meta.sections) return false;
+    return meta.sections.some(function (sec) {
+      if (sec.tableRef !== t.id || sec.parentKey !== 'form') return false;
+      try { var o = JSON.parse(sec.shareOptions || '{}'); return !!(o.publish && o.form); } catch (e) { return false; }
+    });
+  }
+  // Questions du questionnaire de dépôt. Les questions « gérées » (type, champs supplémentaires) suivent les réglages.
+  function elementsDepot() {
+    var q = function (id, colonne, type, libelle, aide, obligatoire, extra) { return Object.assign({ id: id, genre: 'question', colonne: colonne, type: type, libelle: libelle, aide: aide || '', obligatoire: !!obligatoire }, extra || {}); };
+    var els = [q('q_cons', 'Consultation', 'Ref:Consultations', 'Consultation', '', true, { prerempli: 'masquee' }),
+      q('q_titre', 'Titre', 'Text', 'Titre de votre proposition', 'Une phrase courte qui donne envie de lire la suite.', true),
+      q('q_desc', 'Description', 'Text', 'Description', 'Expliquez votre idée : le problème, la solution, ce que cela apporterait.', true, { affichage: 'long' }),
+      q('q_type', 'Type', 'Choice', 'Type de proposition', '', false, { choix: L.types.slice(), affichage: 'liste' }),
+      q('q_auteur', 'Auteur', 'Text', 'Votre nom ou pseudonyme', '', false),
+      q('q_struct', 'Structure', 'Text', 'Votre structure', '', false),
+      q('q_lien', 'Lien', 'Text', 'Lien utile', 'L\'adresse d\'une page qui complète la proposition.', false)];
+    champsPerso().forEach(function (c) {
+      var t = c.type === 'date' ? 'Date' : c.type === 'nombre' ? 'Numeric' : c.type === 'choix' ? 'Choice' : 'Text';
+      var extra = c.type === 'choix' ? { choix: (c.choix || []).slice(), affichage: 'liste' } : c.type === 'long' ? { affichage: 'long' } : {};
+      els.push(q('q_p_' + c.id, c.id, t, c.label, '', !!c.requis, extra));
+    });
+    return els;
+  }
+  function configQuestionnaireDepot(lienGrist) {
+    var page = Object.assign({ marque: 'République\nfrançaise', titre: '', sousTitre: '', boutons: [], pied: { accessibilite: 'non conforme' } }, JSON.parse(JSON.stringify(reglages.page || {})));
+    page.boutons = []; page.sousTitre = '';
+    return { version: 1, titre: 'Déposer une proposition', introduction: 'Votre proposition sera relue avant d\'être publiée.', page: page,
+      envoi: { bouton: 'Envoyer ma proposition', titreConfirmation: 'Votre proposition a bien été envoyée', messageConfirmation: 'Merci. Elle sera relue avant d\'être publiée.', autreReponse: true },
+      mentionObligatoire: 'asterisque', mentionsDonnees: '',
+      etapes: [{ id: 'e1', titre: '', description: '', condition: null, elements: elementsDepot() }],
+      publication: lienGrist ? { lienGrist: lienGrist } : {}, majLe: new Date().toISOString() };
+  }
+  async function creerFormulaireDepotAsync() {
+    var G = grist.docApi;
+    function lg(t) { return G.fetchTable(t).then(lignesDepuisColonnes); }
+    function rafraichirMeta() {
+      return Promise.all([G.fetchTable('_grist_Tables'), G.fetchTable('_grist_Tables_column'), G.fetchTable('_grist_Views_section')]).then(function (mm) {
+        meta.tables = lignesDepuisColonnes(mm[0]); meta.colonnes = lignesDepuisColonnes(mm[1]); meta.sections = lignesDepuisColonnes(mm[2]);
+      });
+    }
+    if (!tableExiste(TABLE_DEPOTS)) {
+      await G.applyUserActions([['AddTable', TABLE_DEPOTS, colonnesDepots()]]);
+      await rafraichirMeta();
+      var aff = actionsAffichageRefs();
+      if (aff.length) await G.applyUserActions(aff);
+    }
+    var tp = (await lg('_grist_Tables')).filter(function (x) { return x.tableId === TABLE_DEPOTS; })[0];
+    var sections = await lg('_grist_Views_section');
+    var form = sections.filter(function (x) { return x.tableRef === tp.id && x.parentKey === 'form'; })[0];
+    var vueId, secId;
+    if (form) { vueId = form.parentId; secId = form.id; }
+    else {
+      var v = (await G.applyUserActions([['CreateViewSection', tp.id, 0, 'form', null, null]])).retValues[0];
+      vueId = v.viewRef; secId = v.sectionRef;
+      await G.applyUserActions([['UpdateRecord', '_grist_Views', vueId, { name: 'Formulaire de dépôt' }], ['UpdateRecord', '_grist_Views_section', secId, { title: 'Déposer une proposition' }]]);
+    }
+    var cols = (await lg('_grist_Tables_column')).filter(function (c) { return c.parentId === tp.id; });
+    function ref(id) { return (cols.filter(function (c) { return c.colId === id; })[0] || {}).id; }
+    var utiles = CHAMPS_DEPOT.concat(champsPerso().map(function (c) { return c.id; }));
+    var champs = (await lg('_grist_Views_section_field')).filter(function (f) { return f.parentId === secId; });
+    var acts = [];
+    // Seuls les champs de saisie : ni date d'envoi, ni état de modération.
+    if (!form) champs.forEach(function (f) { if (utiles.every(function (c) { return ref(c) !== f.colRef; })) acts.push(['RemoveRecord', '_grist_Views_section_field', f.id]); });
+    utiles.forEach(function (c, k) { if (ref(c) && !champs.some(function (f) { return f.colRef === ref(c); })) acts.push(['AddRecord', '_grist_Views_section_field', null, { parentId: secId, colRef: ref(c), parentPos: 100 + k }]); });
+    if (acts.length) await G.applyUserActions(acts);
+    if (!form) {
+      champs = (await lg('_grist_Views_section_field')).filter(function (f) { return f.parentId === secId; });
+      var feuilles = champs.filter(function (f) { return utiles.some(function (c) { return ref(c) === f.colRef; }); }).map(function (f) { return { id: idAleatoire(), type: 'Field', leaf: f.id }; });
+      await G.applyUserActions([['UpdateRecord', '_grist_Views_section', secId, { layoutSpec: JSON.stringify({ id: idAleatoire(), type: 'Layout', children: [
+        { id: idAleatoire(), type: 'Paragraph', text: '# **Formulaire de dépôt**', alignment: 'center' },
+        { id: idAleatoire(), type: 'Paragraph', text: 'Formulaire technique : la page au design de l\'État y envoie les propositions. Utilisez plutôt le lien de dépôt de la consultation.', alignment: 'center' },
+        { id: idAleatoire(), type: 'Section', children: [{ id: idAleatoire(), type: 'Paragraph', text: '## **Déposer une proposition**' }].concat(feuilles) },
+        { id: idAleatoire(), type: 'Submit' }] }) }]]);
+    }
+    var page = (await lg('_grist_Pages')).filter(function (p) { return p.viewRef === vueId; })[0];
+    var partage = page && page.shareRef ? (await lg('_grist_Shares')).filter(function (x) { return x.id === page.shareRef; })[0] : null;
+    if (!partage) {
+      var lienId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+      var sid = (await G.applyUserActions([['AddRecord', '_grist_Shares', null, { linkId: lienId, options: JSON.stringify({ publish: true }) }]])).retValues[0];
+      await G.applyUserActions([['UpdateRecord', '_grist_Pages', page.id, { shareRef: sid }], ['UpdateRecord', '_grist_Views_section', secId, { shareOptions: JSON.stringify({ form: true, publish: true }) }]]);
+    }
+    // Réglages du questionnaire : colonne technique de la table ; le lien déjà enregistré, s'il existe, est repris.
+    var ancien = lienGristDepotEnregistre();
+    var desc = JSON.stringify(configQuestionnaireDepot(ancien));
+    var colConfig = cols.filter(function (c) { return c.colId === 'Config_questionnaire'; })[0];
+    await G.applyUserActions([colConfig ? ['ModifyColumn', TABLE_DEPOTS, 'Config_questionnaire', { description: desc }] : ['AddColumn', TABLE_DEPOTS, 'Config_questionnaire', { type: 'Text', label: 'Config_questionnaire', description: desc }]]);
+    cols = (await lg('_grist_Tables_column')).filter(function (c) { return c.parentId === tp.id; });
+    champs = (await lg('_grist_Views_section_field')).filter(function (f) { return f.parentId === secId; });
+    if (!champs.some(function (f) { return f.colRef === ref('Config_questionnaire'); })) await G.applyUserActions([['AddRecord', '_grist_Views_section_field', null, { parentId: secId, colRef: ref('Config_questionnaire'), parentPos: 999 }]]);
+    var customs = sections.filter(function (x) { return x.tableRef === tp.id && x.parentKey === 'custom' && /editeur\.html/.test(x.options || ''); });
+    if (!customs.length) {
+      var ev = (await G.applyUserActions([['CreateViewSection', tp.id, 0, 'custom', null, null]])).retValues[0];
+      await G.applyUserActions([['UpdateRecord', '_grist_Views', ev.viewRef, { name: 'Éditeur du formulaire de dépôt' }],
+        ['UpdateRecord', '_grist_Views_section', ev.sectionRef, { title: 'Éditeur du widget', options: JSON.stringify({ customView: JSON.stringify({ mode: 'url', url: URL_QUESTIONNAIRE + 'editeur.html', access: 'full', pluginId: '', sectionId: '', widgetDef: null, renderAfterReady: false, widgetId: null, widgetOptions: null, columnsMapping: null }) }) }]]);
+    }
+    await rafraichirMeta();
+    return ancien;
+  }
+  // Étape 2 : la personne colle le lien du formulaire publié ; il est vérifié, puis enregistré (bouton de la page publique).
+  async function brancherFormulaireDepot(lien) {
+    var m = /^(https?:\/\/[^/]+)(\/o\/[^/]+)?\/forms\/([^/?#]+)\/(\d+)/.exec(String(lien || '').trim());
+    if (!m) throw new Error('ce n\'est pas un lien de formulaire Grist publié (il doit contenir « /forms/ »)');
+    var G = grist.docApi;
+    function lg(t) { return G.fetchTable(t).then(lignesDepuisColonnes); }
+    var tp = (await lg('_grist_Tables')).filter(function (x) { return x.tableId === TABLE_DEPOTS; })[0];
+    var form = tp && (await lg('_grist_Views_section')).filter(function (x) { return x.tableRef === tp.id && x.parentKey === 'form'; })[0];
+    if (!form) throw new Error('créez d\'abord le formulaire de dépôt');
+    if (form.id !== Number(m[4])) throw new Error('ce lien mène à un autre formulaire que celui de la table ' + TABLE_DEPOTS + ' (page « Formulaire de dépôt »)');
+    var base = m[1] + (m[2] || '');
+    var rep = await fetch(base + '/api/s/' + m[3] + '/forms/' + m[4]);
+    if (!rep.ok) throw new Error('le formulaire n\'est pas lisible publiquement (erreur ' + rep.status + ') : vérifiez qu\'il est publié et que le lien vient du bouton « Partager »');
+    var lienGrist = base + '/forms/' + m[3] + '/' + m[4];
+    await G.applyUserActions([['ModifyColumn', TABLE_DEPOTS, 'Config_questionnaire', { description: JSON.stringify(configQuestionnaireDepot(lienGrist)) }]]);
+    var nouveau = URL_QUESTIONNAIRE + 'formulaire.html?grist=' + encodeURIComponent(lienGrist) + '&pre_Consultation={consultation}';
+    var r = JSON.parse(JSON.stringify(reglages || {}));
+    r.publication = Object.assign({}, r.publication, { lienDepot: nouveau });
+    var nomCol = meta.nomColConfig || NOM_COLONNE_CONFIG;
+    await G.applyUserActions((meta.colConfig ? [] : [['AddColumn', 'Consultations', nomCol, { type: 'Text', label: nomCol }]]).concat([['ModifyColumn', 'Consultations', nomCol, { description: JSON.stringify(r) }]]));
+    meta.colConfig = true; meta.nomColConfig = nomCol;
+    appliquerReglages(r);
+    if (brouillonReglages) brouillonReglages.publication = Object.assign({}, brouillonReglages.publication, { lienDepot: nouveau });
+    return nouveau;
+  }
+  // Les champs réglables (type de proposition, champs supplémentaires) changent : les colonnes et les questions du
+  // questionnaire de dépôt suivent, sans toucher au reste du questionnaire (réglages faits dans l'éditeur).
+  var syncDepotEnCours = false;
+  function resynchroniserQuestionnaireDepot() {
+    if (syncDepotEnCours || DEMO || PUBLIC || !tableExiste(TABLE_DEPOTS) || !colonne(TABLE_DEPOTS, 'Config_questionnaire') || !formulaireDepotPublie()) return Promise.resolve();
+    var actuelle; try { actuelle = JSON.parse(colonne(TABLE_DEPOTS, 'Config_questionnaire').description || ''); } catch (e) { return Promise.resolve(); }
+    if (!actuelle || !actuelle.etapes || !actuelle.etapes[0]) return Promise.resolve();
+    var voulus = elementsDepot(), gere = function (e) { return e.id === 'q_type' || /^q_p_/.test(e.id); };
+    var sig = function (l) { return JSON.stringify(l.filter(gere).map(function (e) { return [e.id, e.libelle, e.type, e.choix || null, !!e.obligatoire, e.affichage || null]; })); };
+    var manquantes = champsPerso().filter(function (c) { return !colonne(TABLE_DEPOTS, c.id); });
+    var typeCol = colonne(TABLE_DEPOTS, 'Type'), typeAJour = true;
+    try { typeAJour = !typeCol || JSON.stringify((JSON.parse(typeCol.widgetOptions || '{}').choices) || []) === JSON.stringify(L.types); } catch (e) { typeAJour = true; }
+    if (sig(voulus) === sig(actuelle.etapes[0].elements) && !manquantes.length && typeAJour) return Promise.resolve();
+    syncDepotEnCours = true;
+    var G = grist.docApi, acts = manquantes.map(function (c) { return ['AddColumn', TABLE_DEPOTS, c.id, defColonnePerso(c)]; });
+    if (!typeAJour) { var o = {}; try { o = JSON.parse(typeCol.widgetOptions || '{}'); } catch (e) { o = {}; } o.choices = L.types.slice(); acts.push(['ModifyColumn', TABLE_DEPOTS, 'Type', { widgetOptions: JSON.stringify(o) }]); }
+    var copie = JSON.parse(JSON.stringify(actuelle)), els = copie.etapes[0].elements;
+    var iType = els.map(function (e) { return e.id; }).indexOf('q_type'), vType = voulus.filter(function (e) { return e.id === 'q_type'; })[0];
+    if (iType >= 0) els[iType] = Object.assign({}, els[iType], { choix: vType.choix, libelle: els[iType].libelle });
+    copie.etapes[0].elements = els.filter(function (e) { return !/^q_p_/.test(e.id); }).concat(voulus.filter(function (e) { return /^q_p_/.test(e.id); }));
+    copie.majLe = new Date().toISOString();
+    acts.push(['ModifyColumn', TABLE_DEPOTS, 'Config_questionnaire', { description: JSON.stringify(copie) }]);
+    return G.applyUserActions(acts).then(function () {
+      return Promise.all([G.fetchTable('_grist_Tables'), G.fetchTable('_grist_Tables_column')]).then(function (m) { meta.tables = lignesDepuisColonnes(m[0]); meta.colonnes = lignesDepuisColonnes(m[1]); });
+    }).catch(function () { /* lecture seule : une personne propriétaire le fera */ }).then(function () { syncDepotEnCours = false; });
+  }
+  function creerFormulaireDepot(b) {
+    b.disabled = true; dp.message = 'Création du formulaire de dépôt…'; redessinerReglages();
+    creerFormulaireDepotAsync().then(function (ancien) {
+      dp.etapeLien = !ancien || !lienDepot();
+      return rafraichirDP(ancien ? 'Formulaire de dépôt mis à jour.' : 'Formulaire de dépôt créé et publié. Dernière étape : copiez son lien et collez-le ci-dessous.');
+    }).catch(function (err) { dp.message = 'Création du formulaire de dépôt impossible : ' + ((err && err.message) || err) + ' (réservé aux propriétaires du document).'; redessinerReglages(); });
+  }
+  function brancherLienDepot(b) {
+    var champ = document.getElementById('vc-lien-depot');
+    b.disabled = true; dp.message = 'Vérification du lien…'; redessinerReglages();
+    brancherFormulaireDepot(champ ? champ.value : '').then(function () { dp.etapeLien = false; return rafraichirDP('Lien enregistré : la page publique propose le bouton « Déposer une proposition » quand le dépôt est ouvert.'); })
+      .catch(function (err) { dp.message = 'Lien refusé : ' + ((err && err.message) || err) + '.'; redessinerReglages(); });
+  }
+  function rafraichirDP(msg) { dp.message = msg || null; return charger().then(redessinerReglages); }
+  function blocDepotPublic() {
+    var h = '<h2 class="fr-h5 fr-mt-4w">Dépôt de propositions sans compte Grist</h2>';
+    if (DEMO) return h + '<p class="fr-text--sm">Disponible dans Grist, par un propriétaire du document : un clic crée la table <code>' + TABLE_DEPOTS + '</code>, le formulaire de dépôt publié et son questionnaire.</p>';
+    var existe = tableExiste(TABLE_DEPOTS) && formulaireDepotPublie(), enPlace = existe && !!(reglages.publication && reglages.publication.lienDepot);
+    h += '<p class="fr-text--sm">Les personnes sans compte déposent leur proposition dans un questionnaire au design de l\'État. Elle arrive dans la table <code>' + TABLE_DEPOTS + '</code>, jamais directement dans <code>Propositions</code> : vous la relisez dans l\'onglet <em>Gérer</em> d\'une consultation (« Rendre visible » ou « Écarter »). Un seul lien sert pour toutes les consultations.</p>';
+    if (!existe) {
+      h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm">Un clic crée la table de réception, le formulaire Grist publié, la page d\'édition du questionnaire et ses questions (consultation déjà choisie). Il restera à copier le lien du formulaire (Grist ne le donne pas aux widgets) et à le coller ici, une seule fois.</p></div>' +
+        '<button type="button" class="fr-btn" data-vc="depot-creer">Créer le formulaire de dépôt</button>';
+    } else if (!enPlace || dp.etapeLien) {
+      h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm"><strong>Dernière étape.</strong> Dans Grist, ouvrez la page « Formulaire de dépôt », cliquez sur <em>Partager</em> puis <em>Copier le lien</em>, et collez-le ci-dessous.</p></div>' +
+        '<div class="fr-input-group"><label class="fr-label" for="vc-lien-depot">Lien du formulaire de dépôt publié<span class="fr-hint-text">Exemple : https://grist.numerique.gouv.fr/o/organisation/forms/…/12</span></label><input class="fr-input" type="text" id="vc-lien-depot"></div>' +
+        '<button type="button" class="fr-btn" data-vc="depot-lien">Vérifier et enregistrer</button>';
+    } else {
+      h += '<div class="fr-callout fr-mb-2w"><p class="fr-callout__text fr-text--sm">Le formulaire de dépôt est en place : la page publique propose un bouton « Déposer une proposition » quand une consultation accepte les dépôts. Les questions suivent vos listes et vos champs supplémentaires automatiquement.</p></div>' +
+        '<button type="button" class="fr-btn fr-btn--secondary" data-vc="depot-creer">Mettre à jour le formulaire de dépôt</button>' +
+        '<details class="fr-mt-2w"><summary>Remplacer le lien du formulaire publié</summary><div class="fr-input-group fr-mt-1w"><label class="fr-label" for="vc-lien-depot">Lien du formulaire de dépôt publié</label><input class="fr-input" type="text" id="vc-lien-depot"></div>' +
+        '<button type="button" class="fr-btn fr-btn--secondary" data-vc="depot-lien">Vérifier et enregistrer</button></details>';
+    }
+    h += '<p class="fr-text--sm fr-mt-2w">Limite : l\'image d\'une proposition ne peut pas être envoyée par le formulaire public ; vous pouvez en ajouter une après modération (colonne <code>Image</code> de <code>Propositions</code>). Après avoir posé les règles d\'accès (Réglages › Données), testez un dépôt en navigation privée.</p>';
+    if (dp.message) h += '<p class="fr-text--sm" role="status">' + esc(dp.message) + '</p>';
+    return h;
+  }
   // Onglet « Votes » : les deux formulaires possibles, chacun avec sa table, puis la façon de voter.
   function ongletVotes() {
     return '<h2 class="fr-h5">Deux formulaires possibles, chacun avec sa table</h2>' +
-      '<ul class="fr-text--sm"><li><strong>Dépôt de propositions</strong> : un grist-questionnaire branché sur la table <code>Propositions</code>. Page « Formulaire de dépôt », onglet <em>Publication</em> ; cochez « Reçoit le formulaire public » sur la consultation concernée. Il peut aussi être affiché dans un portail.</li>' +
+      '<ul class="fr-text--sm"><li><strong>Dépôt de propositions</strong> : un grist-questionnaire branché sur la table <code>' + TABLE_DEPOTS + '</code>, créé par le bloc « Dépôt de propositions sans compte Grist » plus bas. Il s\'ouvre depuis le bouton « Déposer une proposition » de la page publique ; les dépôts attendent votre relecture dans l\'onglet <em>Gérer</em>.</li>' +
       '<li><strong>Vote</strong> : un grist-questionnaire branché sur la table <code>' + TABLE_PUBLICS + '</code>, créé par le choix ci-dessous. Il s\'ouvre depuis le bouton « Voter » de la page publique, dans la page de consultation.</li></ul>' +
-      '<p class="fr-text--sm">Un formulaire de dépôt ne compte aucun vote ; un formulaire de vote ne dépose aucune proposition.</p>' + blocVoteControle();
+      '<p class="fr-text--sm">Un formulaire de dépôt ne compte aucun vote ; un formulaire de vote ne dépose aucune proposition.</p>' + blocVoteControle() + blocDepotPublic();
   }
   // Vue d'ensemble : une ligne par consultation, avec la façon dont on y vote (le questionnaire de vote est commun à toutes).
   function vueEnsembleVotes() {
@@ -1347,6 +1616,8 @@
       if (a === 'activer') activerVoteControle(b);
       else if (a === 'formulaire') creerFormulaireVote(b);
       else if (a === 'lien-vote') brancherLienVote(b);
+      else if (a === 'depot-creer') creerFormulaireDepot(b);
+      else if (a === 'depot-lien') brancherLienDepot(b);
       else if (a === 'generer') genererCodes();
       else if (a === 'commun') genererCodeCommun();
       else if (a === 'csv') telechargerCodes();
@@ -1411,7 +1682,7 @@
   function actionsAffichageRefs() {
     var aff = [];
     [['Propositions', 'Consultation', 'Consultations', 'Titre'], ['Criteres', 'Consultation', 'Consultations', 'Titre'], ['Votes', 'Consultation', 'Consultations', 'Titre'],
-      ['Votes', 'Proposition', 'Propositions', 'Titre'], ['Votes', 'Critere', 'Criteres', 'Nom'], [TABLE_PUBLICS, 'Consultation', 'Consultations', 'Titre'],
+      ['Votes', 'Proposition', 'Propositions', 'Titre'], ['Votes', 'Critere', 'Criteres', 'Nom'], [TABLE_PUBLICS, 'Consultation', 'Consultations', 'Titre'], [TABLE_DEPOTS, 'Consultation', 'Consultations', 'Titre'],
       [TABLE_PUBLICS, 'Proposition', 'Propositions', 'Titre'], [TABLE_PUBLICS, 'Critere', 'Criteres', 'Nom']].forEach(function (r) {
       var c = colonne(r[0], r[1]), v = colonne(r[2], r[3]);
       if (c && v && !c.visibleCol) { aff.push(['ModifyColumn', r[0], r[1], { visibleCol: v.id }]); aff.push(['SetDisplayFormula', r[0], null, c.id, '$' + r[1] + '.' + r[3]]); }
@@ -1529,13 +1800,18 @@
     if (configLab) { configLab.modifie(true); configLab.message('info', 'Champ « ' + label + ' » ajouté. Enregistrez les réglages pour créer la colonne dans Grist.'); }
     redessinerReglages();
   }
+  function defColonnePerso(c) {
+    var d = { type: c.type === 'date' ? 'Date' : c.type === 'nombre' ? 'Numeric' : c.type === 'choix' ? 'Choice' : 'Text', label: c.label };
+    if (c.type === 'choix') d.widgetOptions = JSON.stringify({ choices: c.choix || [] });
+    return d;
+  }
   function colonnesChampsPerso(b) {
     var acts = [];
     (b.champsPerso || []).forEach(function (c) {
-      if (!c || !/^[A-Za-z][A-Za-z0-9_]*$/.test(c.id || '') || colonne('Propositions', c.id)) return;
-      var d = { type: c.type === 'date' ? 'Date' : c.type === 'nombre' ? 'Numeric' : c.type === 'choix' ? 'Choice' : 'Text', label: c.label };
-      if (c.type === 'choix') d.widgetOptions = JSON.stringify({ choices: c.choix || [] });
-      acts.push(['AddColumn', 'Propositions', c.id, d]);
+      if (!c || !/^[A-Za-z][A-Za-z0-9_]*$/.test(c.id || '')) return;
+      if (!colonne('Propositions', c.id)) acts.push(['AddColumn', 'Propositions', c.id, defColonnePerso(c)]);
+      // Le formulaire de dépôt public reçoit les mêmes champs dans sa propre table.
+      if (tableExiste(TABLE_DEPOTS) && !colonne(TABLE_DEPOTS, c.id)) acts.push(['AddColumn', TABLE_DEPOTS, c.id, defColonnePerso(c)]);
     });
     return acts;
   }
@@ -1545,6 +1821,7 @@
   var PARTAGE = [['Votants', 'aucun : séparée de Personnes à dessein', 'liste des personnes qui ont voté ; la page publique ne la lit jamais (secret du vote)'],
     ['Votes', 'aucun', 'votes et soutiens faits dans Grist, au nom du compte (protégés par les règles d\'accès)'],
     [TABLE_PUBLICS, 'grist-questionnaire (formulaire de vote public branché sur cette table)', 'votes envoyés par le formulaire public, reconnus par code ou courriel'],
+    [TABLE_DEPOTS, 'grist-questionnaire (formulaire de dépôt public branché sur cette table)', 'propositions envoyées par le formulaire public, en attente de modération : « Rendre visible » les copie dans Propositions'],
     ['Projets', 'grist-projet (banque des projets)', 'facultative : une proposition retenue peut y devenir un projet (bouton « Lancer un projet » dans Résultats et suites)']];
   var REGLES_ACCES = [
     { table: 'Votes', cols: '*', formule: 'user.Access != OWNER and newRec.Votant != user.Email', droits: '-CU',
@@ -1561,6 +1838,10 @@
       memo: 'Les codes et adresses saisis dans le formulaire de vote sont réservés aux propriétaires', effet: 'les codes et adresses saisis dans le formulaire de vote ne sont lus que par les propriétaires' },
     { table: TABLE_PUBLICS, cols: '*', formule: 'user.Access != OWNER', droits: '-UD',
       memo: 'Les votes du formulaire public ne sont modifiés ou retirés que par les propriétaires', effet: 'les votes du formulaire public ne sont modifiés ou retirés que par les propriétaires' },
+    { table: TABLE_DEPOTS, cols: '*', formule: 'user.Access != OWNER and user.Access != EDITOR', droits: '-UD',
+      memo: 'Les dépôts du formulaire public ne sont modifiés ou retirés que par les personnes qui gèrent', effet: 'les propositions du formulaire public ne sont modifiées ou retirées que par les propriétaires et les éditeurs' },
+    { table: TABLE_DEPOTS, cols: '*', formule: 'not user.IsLoggedIn', droits: '-R',
+      memo: 'Les dépôts en attente de modération ne sont pas lisibles sans compte', effet: 'les propositions en attente de modération ne sont pas lisibles sans compte (document public)' },
     { table: 'Votants', cols: 'Email,Nom', formule: 'not user.IsLoggedIn', droits: '-R',
       memo: 'La liste des votants n\'est pas lisible sans compte', effet: 'les noms et adresses des votants ne sont pas lisibles sans compte (document public)' }];
   // Masquer Votes.Votant aux visiteurs sans compte n'est possible qu'une fois les votes faits dans Grist reconnus par un numéro
@@ -1568,14 +1849,14 @@
   var REGLE_VOTANT = { table: 'Votes', cols: 'Votant,Code,Courriel', formule: 'not user.IsLoggedIn', droits: '-R',
     memo: 'Les votants et les codes ne sont pas lisibles sans compte', effet: 'l\'adresse des votants, les codes et les courriels saisis ne sont pas lisibles sans compte (document public) ; la page publique compte les votes par leur numéro' };
   function reglesAcces() { return REGLES_ACCES.concat(controleAJour() ? [REGLE_VOTANT] : []); }
-  var NOTE_REGLES = 'Un formulaire Grist publié peut écrire toutes les colonnes de sa table, sans tenir compte des règles d\'accès : publiez le formulaire de vote sur <code>' + TABLE_PUBLICS + '</code>, jamais sur <code>Votes</code>. Ne masquez jamais les colonnes <code>Bulletin</code> ni <code>Valide</code> : l\'outil en a besoin pour compter les votes. Après la pose des règles, testez un vote en navigation privée.';
+  var NOTE_REGLES = 'Un formulaire Grist publié peut écrire toutes les colonnes de sa table, sans tenir compte des règles d\'accès : publiez le formulaire de vote sur <code>' + TABLE_PUBLICS + '</code>, jamais sur <code>Votes</code>, et le formulaire de dépôt sur <code>' + TABLE_DEPOTS + '</code>, jamais sur <code>Propositions</code>. Ne masquez jamais les colonnes <code>Bulletin</code> ni <code>Valide</code> : l\'outil en a besoin pour compter les votes. Après la pose des règles, testez un vote en navigation privée.';
   // Colonnes de lien facultatives vers l'annuaire (grist-annuaire, grist-projet) : le texte saisi est gardé.
   var LIENS = window.DonneesLab && DonneesLab.lienStructure ? [
     DonneesLab.lienPersonne('Propositions', 'Auteur', 'relie l\'auteur déclaré de la proposition à sa fiche'),
     DonneesLab.lienStructure('Propositions', 'Structure', 'relie la structure déclarée de la proposition à sa fiche (par son nom ou son sigle)'),
     DonneesLab.lienEmail('Votants', 'Email', 'Personne_fiche', 'relie chaque votant à sa fiche de l\'annuaire par son adresse : participation par structure, sans rien changer au vote')] : [];
   var aclDonnees = null;
-  function optionsDonnees() { return { demo: DEMO, tables: TABLES.concat([TABLE_CODES, TABLE_PUBLICS].filter(tableExiste)), partage: PARTAGE, regles: reglesAcces(), noteRegles: NOTE_REGLES, liens: LIENS }; }
+  function optionsDonnees() { return { demo: DEMO, tables: TABLES.concat([TABLE_CODES, TABLE_PUBLICS, TABLE_DEPOTS].filter(tableExiste)), partage: PARTAGE, regles: reglesAcces(), noteRegles: NOTE_REGLES, liens: LIENS }; }
   function rendreDonnees(zone) {
     if (!window.DonneesLab) { zone.innerHTML = ''; return; }
     if (!DEMO && !aclDonnees) DonneesLab.lire().then(function (a) { aclDonnees = a; if (configLab) configLab.rafraichir('donnees'); });
@@ -1614,7 +1895,7 @@
       ongletInitial: route().vue === 'reglages' ? 'reglages' : 'vue',
       page: brouillonReglages.page,
       onglets: [{ id: 'reglages', libelle: 'Général', rendre: function (zone) { zone.__rendu = reglagesPropres; zone.innerHTML = reglagesPropres(); brancherVoteControle(zone); } },
-        { id: 'votes', libelle: 'Votes', rendre: function (zone) { zone.__rendu = ongletVotes; zone.innerHTML = ongletVotes(); brancherVoteControle(zone); } },
+        { id: 'votes', libelle: 'Votes et dépôts', rendre: function (zone) { zone.__rendu = ongletVotes; zone.innerHTML = ongletVotes(); brancherVoteControle(zone); } },
         { id: 'donnees', libelle: 'Données', rendre: rendreDonnees }],
       // Aperçu réel : l'outil lui-même s'affiche sous l'en-tête, avec les listes en cours de saisie (même non enregistrées).
       surApercu: function (ouvert) {
@@ -1634,9 +1915,11 @@
           lienDoc: (brouillonReglages.publication && brouillonReglages.publication.lienDoc) || '',
           texte: 'Les consultations, propositions, résultats et suites données s\'affichent en page complète, sans compte Grist, en lecture seule. Les adresses de courriel des votants ne sont jamais lues par la page publique, mais protégez-les aussi dans les permissions avancées du document.',
           champs: [{ libelle: 'Lien du questionnaire de vote (facultatif)', aide: 'La page publique propose un bouton « Voter » vers ce lien. Avec grist-questionnaire, collez le lien DSFR du questionnaire de vote suivi de &pre_Consultation={consultation} : la consultation est déjà choisie. {consultation} est remplacé par le numéro de la consultation.',
-            exemple: 'https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienVote) || '' }],
+            exemple: 'https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienVote) || '' },
+            { libelle: 'Lien du questionnaire de dépôt (facultatif)', aide: 'La page publique propose un bouton « Déposer une proposition » vers ce lien quand une consultation accepte les dépôts. Il est enregistré tout seul quand vous créez le formulaire de dépôt (Réglages › Votes et dépôts). {consultation} est remplacé par le numéro de la consultation.',
+              exemple: 'https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienDepot) || '' }],
           construire: function (l) { return window.GristPublic ? window.GristPublic.lien(location.href.split('#')[0].split('?')[0], { doc: l, table: 'Consultations' }) : null; },
-          surChangement: function (l, champs) { brouillonReglages.publication = { lienDoc: l, lienVote: (champs && champs[0] && champs[0].valeur) || '' }; }
+          surChangement: function (l, champs) { brouillonReglages.publication = { lienDoc: l, lienVote: (champs && champs[0] && champs[0].valeur) || '', lienDepot: (champs && champs[1] && champs[1].valeur) || '' }; }
         } },
       surEnregistrer: enregistrerReglages
     });
@@ -1663,6 +1946,7 @@
       return Promise.all([grist.docApi.fetchTable('_grist_Tables'), grist.docApi.fetchTable('_grist_Tables_column')]).then(function (m) { meta.tables = lignesDepuisColonnes(m[0]); meta.colonnes = lignesDepuisColonnes(m[1]); });
     }).then(function () {
       meta.colConfig = true; meta.nomColConfig = nomCol; appliquerReglages(b);
+      resynchroniserQuestionnaireDepot();
       if (configLab) { configLab.enregistre(); configLab.message('success', 'Réglages enregistrés.'); }
       rendre();
       // Les liens de vote personnels (Réglages) dépendent du lien de vote réglé dans Publication.
@@ -1684,7 +1968,7 @@
   function schema() {
     return {
       Consultations: [['Titre', { type: 'Text' }], ['Question', { type: 'Text' }], ['Description', { type: 'Text' }], ['Mode', choix(MODES)], ['Phase', choix(PHASES)],
-        ['Echeance', { type: 'Date' }], ['Resultats', choix(VISIBILITES)], ['Points', { type: 'Int' }], ['Max_par_proposition', { type: 'Int' }], [NOM_COLONNE_CONFIG, { type: 'Text' }]],
+        ['Echeance', { type: 'Date' }], ['Resultats', choix(VISIBILITES)], ['Points', { type: 'Int' }], ['Max_par_proposition', { type: 'Int' }], ['Publique', { type: 'Bool' }], [NOM_COLONNE_CONFIG, { type: 'Text' }]],
       Propositions: [['Consultation', { type: 'Ref:Consultations' }], ['Titre', { type: 'Text' }], ['Description', { type: 'Text' }], ['Type', choix(L.types)],
         ['Auteur', { type: 'Text' }], ['Structure', { type: 'Text' }], ['Lien', { type: 'Text' }], ['Image', { type: 'Text' }], ['Illustration', { type: 'Attachments' }],
         ['Statut', choix(L.statuts)], ['Suite', { type: 'Text' }], ['Masquee', { type: 'Bool' }], ['Sans_vote', { type: 'Bool' }],
@@ -1703,12 +1987,15 @@
   // Tables du même nom déjà présentes (créées à la main ou par un autre outil) :
   // le widget les garde et leur ajoute seulement les colonnes qui leur manquent.
   // La colonne des réglages n'en fait pas partie : elle est créée au premier enregistrement.
+  // Colonnes facultatives : leur absence ne gêne rien (le widget s'en passe) ; elles sont ajoutées à la demande, depuis l'onglet Gérer.
+  // Publique : sans elle, toutes les consultations sont publiques.
+  var FACULTATIVES = ['Consultations.Publique'];
   function colonnesManquantes() {
     if (DEMO || PUBLIC || !meta.tables.length) return [];
     var sch = schema(), absentes = tablesManquantes(), r = [];
     TABLES.forEach(function (t) {
       if (absentes.indexOf(t) >= 0) return;
-      sch[t].forEach(function (c) { if (c[0] !== NOM_COLONNE_CONFIG && !colonne(t, c[0])) r.push({ table: t, id: c[0], def: c[1] }); });
+      sch[t].forEach(function (c) { if (c[0] !== NOM_COLONNE_CONFIG && FACULTATIVES.indexOf(t + '.' + c[0]) < 0 && !colonne(t, c[0])) r.push({ table: t, id: c[0], def: c[1] }); });
     });
     return r;
   }
@@ -1723,6 +2010,20 @@
   }
   function actionsColonnesManquantes() {
     return colonnesManquantes().map(function (c) { return ['AddColumn', c.table, c.id, Object.assign({}, c.def)]; });
+  }
+  // Ajoute une colonne facultative. Les consultations déjà présentes passent à « vrai » : rien ne change pour l'existant.
+  function ajouterColonne(tc) {
+    var t = tc.split('.')[0], id = tc.split('.')[1];
+    var def = schema()[t].filter(function (c) { return c[0] === id; })[0][1];
+    var acts = [['AddColumn', t, id, Object.assign({}, def)]], ids = (data[t] || []).map(function (l) { return l.id; });
+    if (ids.length) { var vals = {}; vals[id] = ids.map(function () { return true; }); acts.push(['BulkUpdateRecord', t, ids, vals]); }
+    grist.docApi.applyUserActions(acts).then(function () {
+      etat.alerte = { type: 'success', texte: 'Colonne ' + id + ' ajoutée.' };
+      return charger();
+    }).then(rendre).catch(function (err) {
+      etat.alerte = { type: 'error', texte: 'Ajout impossible : seuls les propriétaires du document peuvent ajouter des colonnes. (' + ((err && err.message) || err) + ')' };
+      rendre();
+    });
   }
   function completerColonnes() {
     var a = actionsColonnesManquantes();
@@ -1769,6 +2070,7 @@
               var v = l[k];
               if (typeof v === 'string' && /^J[+-]\d+$/.test(v)) v = auj + 86400 * (+v.slice(1));
               if (k === 'Image' && v && !/^https?:/.test(v)) v = new URL(v, location.href).href;
+              if (v === undefined && k === 'Publique') v = true;
               if (v === undefined) v = sch[t].filter(function (c) { return c[0] === k; })[0][1].type === 'Bool' ? false : null;
               cols[k].push(v);
             });
@@ -1822,6 +2124,7 @@
     if (a === 'enregistrer-reglages') { enregistrerReglages(); return; }
     if (a === 'annuler-reglages') { brouillonReglages = null; location.hash = '#/'; return; }
     if (a === 'annuler-suppression') { etat.suppression = null; rendre(); return; }
+    if (a === 'ajouter-colonne') { el.disabled = true; ajouterColonne(el.getAttribute('data-col')); return; }
     if (a === 'completer-colonnes') { el.disabled = true; completerColonnes(); return; }
     if (el.hasAttribute('data-lancer-projet')) { el.disabled = true; lancerProjet(num(el.getAttribute('data-lancer-projet'))); return; }
     if (el.hasAttribute('data-installer')) { el.disabled = true; installer(el.getAttribute('data-installer') === 'exemple'); return; }
@@ -1835,6 +2138,12 @@
       }).catch(function () { etat.alerte = { type: 'error', texte: 'Copie impossible depuis ce navigateur. Utilisez « Imprimer ou enregistrer en PDF ».' }; rendre(); });
       return;
     }
+    if (el.hasAttribute('data-valider')) {
+      var did = num(el.getAttribute('data-valider')), dep = (idx[TABLE_DEPOTS] || {})[did];
+      if (dep) executer([['AddRecord', 'Propositions', null, propositionDepuisDepot(dep)], ['UpdateRecord', TABLE_DEPOTS, did, { Traitee: true }]], 'Proposition rendue visible.');
+      return;
+    }
+    if (el.hasAttribute('data-rejeter')) { executer([['UpdateRecord', TABLE_DEPOTS, num(el.getAttribute('data-rejeter')), { Traitee: true, Ecartee: true }]], 'Proposition écartée.'); return; }
     if (el.hasAttribute('data-supprimer-critere')) {
       var crid = num(el.getAttribute('data-supprimer-critere'));
       var acts = data.Votes.filter(function (v) { return num(v.Critere) === crid; }).map(function (v) { return ['RemoveRecord', 'Votes', v.id]; })
@@ -1886,6 +2195,10 @@
       executer([v ? ['UpdateRecord', 'Votes', v.id, { Valeur: val }] : ['AddRecord', 'Votes', null, champs]], 'Note enregistrée.').then(function () {
         var r = document.getElementById(el.id); if (r) r.focus();
       });
+      return;
+    }
+    if (el.hasAttribute('data-publique')) {
+      executer([['UpdateRecord', 'Consultations', num(el.getAttribute('data-publique')), { Publique: el.checked }]], el.checked ? 'Consultation visible sur la page publique.' : 'Consultation retirée de la page publique.').then(function () { var r = document.getElementById(el.id); if (r) r.focus(); });
       return;
     }
     if (el.hasAttribute('data-soumise')) {
@@ -1942,6 +2255,7 @@
       if (b.Max_par_proposition !== undefined) ch.Max_par_proposition = num(b.Max_par_proposition) || null;
       if (!c) {
         ch = Object.assign({ Mode: MODES[0], Phase: PHASES[0], Resultats: VISIBILITES[0] }, ch);
+        if (!DEMO && colonne('Consultations', 'Publique')) ch.Publique = true;
         if (ch.Mode === 'Vote par points') { ch.Points = ch.Points || 5; ch.Max_par_proposition = ch.Max_par_proposition || 3; }
         ecrire([['AddRecord', 'Consultations', null, ch]]).then(function (res) {
           delete etat.brouillons[cle];

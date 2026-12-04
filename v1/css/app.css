@@ -110,3 +110,8 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 /* Champs supplémentaires des propositions (réglages) */
 .gd-champ-perso { border: 1px solid var(--border-default-grey, #ddd); border-radius: .25rem; padding: .75rem 1rem; margin-bottom: .75rem; }
 .gd-code { font-family: monospace; font-size: 1.125rem; letter-spacing: 0.1em; }
+
+/* Modération des dépôts publics */
+.gd-moderer { list-style: none; padding: 0; margin: 0 0 1rem; }
+.gd-moderer__ligne { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; justify-content: space-between; padding: .75rem 0; border-bottom: 1px solid var(--border-default-grey, #ddd); }
+.gd-moderer__ligne > div { flex: 1 1 18rem; }

@@ -3,6 +3,15 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-05 (appels à contributions, consultations publiques, dépôt public modéré)
+- Étapes renommées à l'affichage : *Appel à contributions* (dépôt seulement), *Appel à avis* (vote seulement), *Contributions et avis* (dépôt et vote), *Clos*. Les valeurs stockées ne changent pas : les documents existants et les formules continuent de fonctionner.
+- Nouvelle case facultative `Publique` sur chaque consultation (onglet *Gérer*, rubrique *Page publique*) : la page publique ne montre que les consultations publiques, avec leurs propositions. Colonne absente : toutes sont publiques. Filtre d'affichage seulement ; seules les règles d'accès protègent vraiment les données (dit dans l'outil).
+- Dépôt de propositions sans compte Grist en un clic (*Réglages › Votes et dépôts*) : table `Propositions_publiques`, formulaire Grist publié, page d'édition du questionnaire et questions ; le lien du formulaire se colle une fois et sert pour toutes les consultations. Les questions suivent les listes et champs supplémentaires réglés (mise à jour automatique). Bouton *Déposer une proposition* sur la page publique quand l'étape accepte les dépôts.
+- Modération : les dépôts publics attendent dans `Propositions_publiques` (jamais écrits dans `Propositions`, car un formulaire Grist publié peut écrire toutes les colonnes de sa table). Onglet *Gérer* : *N à modérer*, *Rendre visible* (copie dans `Propositions`) ou *Écarter* ; badge *à modérer* dans l'en-tête. Règles d'accès proposées pour la nouvelle table.
+- Réglages : l'onglet *Votes* devient *Votes et dépôts*. Le lien du questionnaire de dépôt est aussi réglable dans *Publication*.
+- Tests : modération (démonstration et Grist simulé, avec formulaires et partages simulés).
+
+
 ## 2026-12-04 (images des propositions)
 - Une proposition sans image affiche une pastille de couleur « Proposition A », « Proposition B »… (lettre selon l'ordre dans la consultation). Une image qui ne se charge pas (adresse morte, pièce jointe absente) est remplacée par la même pastille sur la carte, et retirée sur la fiche.
 

@@ -2154,5 +2154,33 @@
    "Email": "malik.morel@exemple.fr",
    "Nom": "Malik Morel"
   }
+ ],
+ "Propositions_publiques": [
+  {
+   "id": 1,
+   "Consultation": 1,
+   "Titre": "Une exposition des travaux d'élèves dans le hall",
+   "Description": "Présenter chaque trimestre les réalisations des classes aux familles et aux collègues.",
+   "Type": "Réalisation à valoriser",
+   "Auteur": "Visiteuse (formulaire public)",
+   "Structure": "",
+   "Lien": "",
+   "Envoye_le": "J-1",
+   "Traitee": false,
+   "Ecartee": false
+  },
+  {
+   "id": 2,
+   "Consultation": 1,
+   "Titre": "Offre promotionnelle à ne pas manquer",
+   "Description": "Message sans rapport avec la consultation : à écarter.",
+   "Type": "",
+   "Auteur": "",
+   "Structure": "",
+   "Lien": "",
+   "Envoye_le": "J-1",
+   "Traitee": false,
+   "Ecartee": false
+  }
  ]
 }

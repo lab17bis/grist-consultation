@@ -17,7 +17,8 @@ Tout se règle dans Grist, sans toucher au code : en-tête et pied de page, type
 Chaque **consultation** a :
 
 - un **mode de vote** : *Soutien* (autant de propositions que l'on veut), *Vote par points*, *Choix unique* ou *Notation* ;
-- une **étape** : *Dépôt et vote*, *Dépôt seulement*, *Vote seulement* ou *Close*, et une échéance facultative qui la ferme automatiquement ;
+- une **étape**, affichée : *Contributions et avis* (dépôt et vote), *Appel à contributions* (dépôt seulement, sans vote), *Appel à avis* (vote seulement, sans nouveau dépôt) ou *Clos*, et une échéance facultative qui la ferme automatiquement ;
+- une **visibilité** : la case `Publique` décide si la page publique la montre (voir *Page publique*) ;
 - une **visibilité des résultats** : *Toujours*, *Après avoir voté* ou *À la clôture* (pour éviter que les premiers votes influencent les suivants).
 
 Les propositions s'affichent par défaut dans un ordre au hasard, propre à chaque personne, pour ne pas avantager les premières déposées.
@@ -48,13 +49,14 @@ Chaque consultation se règle dans son onglet *Gérer* : titre, question, prése
 
 | Table | Colonnes |
 | --- | --- |
-| `Consultations` | `Titre`, `Question`, `Description`, `Mode` (choix), `Phase` (choix), `Echeance` (date), `Resultats` (choix), `Points` et `Max_par_proposition` (entiers, vote par points), `Config_decision` |
+| `Consultations` | `Titre`, `Question`, `Description`, `Mode` (choix), `Phase` (choix), `Echeance` (date), `Resultats` (choix), `Points` et `Max_par_proposition` (entiers, vote par points), `Publique` (case à cocher, facultative : absente, toutes les consultations sont publiques), `Config_consultation` |
 | `Propositions` | `Consultation` (référence), `Titre`, `Description`, `Type` (choix), `Auteur`, `Structure`, `Lien`, `Image` (adresse d'une image), `Illustration` (pièce jointe), `Statut` (choix), `Suite` (explication de la suite donnée), `Masquee` (case à cocher), `Sans_vote` (case à cocher), vos champs supplémentaires éventuels (une colonne chacun), `Deposee_par` et `Deposee_le` (remplis par Grist à la création) |
+| `Propositions_publiques` | Facultative, créée en un clic : propositions envoyées par le formulaire public, en attente de modération. `Consultation`, `Titre`, `Description`, `Type`, `Auteur`, `Structure`, `Lien`, les champs supplémentaires, `Envoye_le` (rempli par Grist), `Traitee` et `Ecartee` (cases à cocher) |
 | `Criteres` | `Consultation` (référence), `Nom`, `Description`, `Poids` (nombre) |
 | `Votes` | `Consultation`, `Proposition`, `Critere` (références), `Valeur` (nombre), `Votant` et `Vote_le` (remplis par Grist à la création : `user.Email` et `NOW()`) |
 | `Votants` | `Email` et `Nom` (remplis par Grist à la création) |
 
-Les modes, étapes et visibilités sont utilisés par le code : ne les renommez pas. Pour retirer une proposition sans la supprimer (doublon, hors sujet), cochez `Masquee`. Elle disparaît des vues et de la page publique ; les personnes à qui Grist envoie quand même ces lignes (règle d'accès réservant les propositions masquées aux propriétaires, éditeurs ou à une équipe de modération) la retrouvent avec la case « Afficher les propositions masquées » et un badge « Masquée ». `Masquee` seule n'est pas une protection : sans règle d'accès, toute personne qui lit le document peut lire la table.
+Les modes, étapes et visibilités sont utilisés par le code : ne les renommez pas. Les noms affichés des étapes (*Appel à contributions*, etc.) ne changent pas les valeurs stockées (`Dépôt seulement`, `Vote seulement`, `Dépôt et vote`, `Close`). Pour retirer une proposition sans la supprimer (doublon, hors sujet), cochez `Masquee`. Elle disparaît des vues et de la page publique ; les personnes à qui Grist envoie quand même ces lignes (règle d'accès réservant les propositions masquées aux propriétaires, éditeurs ou à une équipe de modération) la retrouvent avec la case « Afficher les propositions masquées » et un badge « Masquée ». `Masquee` seule n'est pas une protection : sans règle d'accès, toute personne qui lit le document peut lire la table.
 
 **Montrer sans soumettre au vote.** Dans une même consultation, certaines propositions peuvent être affichées sans être votables : cochez `Sans_vote` dans la table Propositions, ou décochez la proposition dans l'onglet *Gérer* de la consultation (rubrique *Propositions soumises au vote*). Une proposition sans vote garde sa fiche, son statut et sa suite ; elle porte le badge « Sans vote », n'a pas de bouton de vote, n'entre ni dans le classement ni dans les points, et un filtre *Vote* permet d'afficher les unes ou les autres. La colonne vide ou absente veut dire « soumise au vote ». Avec le contrôle du vote (codes, formulaire public), la formule de validité refuse aussi tout vote reçu pour une proposition sans vote : cliquez sur *Mettre à jour le contrôle du vote* (Réglages) pour l'appliquer à un document déjà installé.
 
@@ -109,6 +111,14 @@ L'onglet *Statistiques* de l'éditeur compte les affichages des pages du documen
 
 La page publique du widget ne permet pas de voter : elle est en lecture seule. Pour envoyer une personne voter directement dans Grist, sans les menus du document, ajoutez `?style=light` à l'adresse de la page du widget.
 
+## Déposer une proposition sans compte Grist
+
+Même parcours que le vote, en un clic. Dans *Réglages › Votes et dépôts*, le bloc *Dépôt de propositions sans compte Grist* crée la table `Propositions_publiques`, un formulaire Grist publié sur cette table, la page d'édition du questionnaire (grist-questionnaire) et ses questions (consultation déjà choisie par le lien, titre et description obligatoires, type, auteur, structure, lien, champs supplémentaires). Il reste à copier le lien du formulaire publié (Grist ne le donne pas aux widgets) et à le coller une fois. Un seul lien sert pour toutes les consultations ; la page publique affiche le bouton *Déposer une proposition* quand l'étape accepte les dépôts. Les questions suivent les listes et les champs supplémentaires réglés : la table et le questionnaire sont mis à jour tout seuls.
+
+Les dépôts n'entrent jamais directement dans `Propositions` : un formulaire Grist publié peut écrire toutes les colonnes de sa table, y compris une case de validation. Ils attendent donc dans `Propositions_publiques`. L'onglet *Gérer* d'une consultation affiche *N à modérer* : *Rendre visible* copie la proposition dans `Propositions` (statut initial, champs supplémentaires repris), *Écarter* la met de côté. Les dépôts faits dans le widget, par des personnes connectées, sont visibles tout de suite.
+
+Limites : l'image d'une proposition ne peut pas être envoyée par ce formulaire (ajoutez-la après modération, colonne `Image`) ; les règles d'accès proposées dans *Réglages › Données* protègent la table, mais testez un dépôt en navigation privée après les avoir posées.
+
 ## Identifier les votes sur la page publique
 
 **Recommandé** : pour une consultation interne, le niveau *Compte Grist* avec le lien réservé (une personne, un compte, un vote ; ni code ni courriel). Pour une consultation ouverte avec un enjeu, le *Code individuel* avec les liens de vote personnels. Sans compte ni code, aucun niveau ne garantit un vote par personne : Grist ne vérifie pas d'identité et n'envoie pas de courriel.
@@ -158,6 +168,8 @@ Recommandé dès que plusieurs personnes votent. L'outil les pose lui-même, à 
 | `Codes_vote` | `user.Access != OWNER` | Refuser *Créer*, *Lire*, *Modifier* et *Supprimer* | Les codes ne sont lus et créés que par les propriétaires. Le contrôle des votes par Grist continue de fonctionner (vérifié). |
 | `Votes_publics`, colonnes `Code`, `Courriel` | `user.Access != OWNER` | Refuser *Lire* | Les codes et adresses saisis dans le formulaire de vote ne sont lus que par les propriétaires. |
 | `Votes_publics` | `user.Access != OWNER` | Refuser *Modifier* et *Supprimer* | Les votes du formulaire public ne sont modifiés ou retirés que par les propriétaires. |
+| `Propositions_publiques` | `user.Access != OWNER and user.Access != EDITOR` | Refuser *Modifier* et *Supprimer* | Les propositions du formulaire public ne sont modifiées ou retirées que par les propriétaires et les éditeurs. |
+| `Propositions_publiques` | `not user.IsLoggedIn` | Refuser *Lire* | Les propositions en attente de modération ne sont pas lisibles sans compte (document public). Règles non vérifiées en réel : testez un dépôt après les avoir posées. |
 | `Votants`, colonnes `Email`, `Nom` | `not user.IsLoggedIn` | Refuser *Lire* | Les noms et adresses des votants ne sont pas lisibles sans compte (document public). |
 | `Votes`, colonnes `Votant`, `Code`, `Courriel` | `not user.IsLoggedIn` | Refuser *Lire* | L'adresse des votants, les codes et les courriels ne sont pas lisibles sans compte. Proposée une fois le contrôle du vote à jour : la page publique compte alors les votes par leur numéro. |
 
@@ -224,9 +236,9 @@ Paramètres de l'adresse : `public=1&doc=<lien>&table=Consultations`. La table `
 
 L'onglet **Publication** construit le lien d'une page publique : collez le lien du document Grist partagé en lecture publique (*Partager › Accès public : Lecteur*), puis copiez ou ouvrez le lien obtenu. La page est en lecture seule, sans compte, et n'écrit jamais dans le document. L'option `integre=1` retire l'en-tête et le pied de page pour intégrer la page dans un autre site ou dans le [portail](https://github.com/lab17bis/grist-portail).
 
-Ce que la page publique montre : les consultations, les propositions non masquées (la case `Masquee` les retire) avec leur statut et leur suite (celles marquées `Sans_vote` sans bouton de vote), et les résultats selon le réglage de chaque consultation. Avec *Après avoir voté*, les résultats n'apparaissent qu'à la clôture, car la page ne sait pas qui a voté. Elle ne montre ni la table `Votants`, ni les codes ; chaque votant y devient un numéro.
+Ce que la page publique montre : les consultations cochées `Publique` (colonne absente : toutes), les propositions non masquées (la case `Masquee` les retire) avec leur statut et leur suite (celles marquées `Sans_vote` sans bouton de vote), et les résultats selon le réglage de chaque consultation. Avec *Après avoir voté*, les résultats n'apparaissent qu'à la clôture, car la page ne sait pas qui a voté. Elle ne montre ni la table `Votants`, ni les codes ; chaque votant y devient un numéro.
 
-Le partage en lecture publique rend lisibles **toutes** les tables du document, pas seulement celles que la page affiche. Pour masquer une table ou une colonne au public, utilisez les règles d'accès de Grist, par exemple avec la condition `not user.IsLoggedIn` (lecture refusée). La page tolère une table masquée. Testez en navigation privée avant de diffuser le lien.
+La case `Publique` n'est qu'un filtre d'affichage. Le partage en lecture publique rend lisibles **toutes** les tables du document, pas seulement celles que la page affiche. Pour masquer une table ou une colonne au public, utilisez les règles d'accès de Grist, par exemple avec la condition `not user.IsLoggedIn` (lecture refusée). La page tolère une table masquée. Testez en navigation privée avant de diffuser le lien.
 
 ## Licence
 
