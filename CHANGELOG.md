@@ -3,6 +3,12 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-09 (espacement et débordements)
+- Mise en page : correction d'un défaut qui collait ou faisait chevaucher les champs, cases à cocher et boutons. Dans un volet repliable (`<details>`), Chrome récent faisait déborder chaque champ de 2 rem sur son voisin ; les champs gardent maintenant leur largeur. Les cases à cocher qui se suivent, un champ suivi d'un bouton et les grilles de champs ont un espacement régulier (fichier partagé `commun/espacement.css`).
+- Écrans étroits (520 px et moins) : plus de défilement horizontal de la page ; les onglets de la barre passent sur leur propre ligne et défilent, les tableaux défilent dans leur cadre.
+- Consultation : espace sous la ligne de suite donnée avant le bouton Lancer un projet.
+
+
 ## 2026-12-05 (appels à contributions, consultations publiques, dépôt public modéré)
 - Étapes renommées à l'affichage : *Appel à contributions* (dépôt seulement), *Appel à avis* (vote seulement), *Contributions et avis* (dépôt et vote), *Clos*. Les valeurs stockées ne changent pas : les documents existants et les formules continuent de fonctionner.
 - Nouvelle case facultative `Publique` sur chaque consultation (onglet *Gérer*, rubrique *Page publique*) : la page publique ne montre que les consultations publiques, avec leurs propositions. Colonne absente : toutes sont publiques. Filtre d'affichage seulement ; seules les règles d'accès protègent vraiment les données (dit dans l'outil).
