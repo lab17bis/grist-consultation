@@ -125,7 +125,7 @@ with sync_playwright() as p:
     # --- Réglages : ajout d'un champ de proposition, colonne créée à l'enregistrement
     pg, f = ouvrir(b, 8781, m5, erreurs)
     f.get_by_role('button', name='Créer les tables avec un exemple fictif').click(); f.locator('.gd-cartes').first.wait_for()
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click()
+    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); f.locator('.cl-sous label', has_text='Propositions').click()
     f.locator('#nc-label').wait_for()
     f.locator('#nc-label').fill('Public concerné'); f.locator('#nc-type').select_option('choix')
     f.locator('#nc-choix').fill('Élèves\nFamilles')

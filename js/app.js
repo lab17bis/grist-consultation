@@ -1046,18 +1046,24 @@
     ['statuts', 'Suites possibles', 'Propositions', 'Statut', 'La première valeur est celle des propositions nouvelles.']
   ];
   function reglagesPropres() {
+    var b = brouillonReglages;
+    return '<div class="cl-panneau"><p class="fr-text--sm">Réservé aux propriétaires du document. Les réglages sont enregistrés dans la description de la colonne <code>' + (meta.nomColConfig || NOM_COLONNE_CONFIG) + '</code> de la table Consultations.</p>' +
+      '<p class="fr-text--sm">Le sous-onglet Propositions règle les listes de valeurs et les champs du dépôt ; Votes et dépôts règle la manière de voter.</p>' +
+      '<h2 class="fr-h5 fr-mt-3w">Document de démonstration</h2>' +
+      '<div class="fr-checkbox-group"><input type="checkbox" id="rg-demo"' + (b.demonstration ? ' checked' : '') + '>' +
+      '<label class="fr-label" for="rg-demo">Ce document sert de démonstration<span class="fr-hint-text">Personne n\'est inscrit dans Votants et les votes et dépôts portent une identité fictive (' + AUTEUR_DEMO + '). À cocher pour un document montré à d\'autres, jamais pour une vraie consultation : tous les votes compteraient pour une seule personne.</span></label></div>' +
+      '</div>';
+  }
+
+  function reglagesPropositions() {
     var b = brouillonReglages; b.listes = b.listes || {};
-    var h = '<div class="cl-panneau"><p class="fr-text--sm">Réservé aux propriétaires du document. Les réglages sont enregistrés dans la description de la colonne <code>' + (meta.nomColConfig || NOM_COLONNE_CONFIG) + '</code> de la table Consultations.</p>' +
+    var h = '<div class="cl-panneau">' +
       '<h2 class="fr-h5">Listes de valeurs</h2><p class="fr-text--sm">Une valeur par ligne. Les choix des colonnes Grist sont mis à jour à l\'enregistrement.</p>';
     LISTES_REGLABLES.forEach(function (l) {
       h += '<div class="fr-input-group"><label class="fr-label" for="rg-' + l[0] + '">' + esc(l[1]) + '<span class="fr-hint-text">Colonne ' + l[2] + '.' + l[3] + '. ' + esc(l[4]) + '</span></label>' +
         '<textarea class="fr-input" rows="5" id="rg-' + l[0] + '">' + esc((b.listes[l[0]] && b.listes[l[0]].length ? b.listes[l[0]] : DEFAUTS[l[0]]).join('\n')) + '</textarea></div>';
     });
-    return h + blocChampsPerso() +
-      '<h2 class="fr-h5 fr-mt-4w">Document de démonstration</h2>' +
-      '<div class="fr-checkbox-group"><input type="checkbox" id="rg-demo"' + (b.demonstration ? ' checked' : '') + '>' +
-      '<label class="fr-label" for="rg-demo">Ce document sert de démonstration<span class="fr-hint-text">Personne n\'est inscrit dans Votants et les votes et dépôts portent une identité fictive (' + AUTEUR_DEMO + '). À cocher pour un document montré à d\'autres, jamais pour une vraie consultation : tous les votes compteraient pour une seule personne.</span></label></div>' +
-      '</div>';
+    return h + blocChampsPerso() + '</div>';
   }
   // --- Vote public contrôlé : codes personnels -------------------------------
 
@@ -1923,6 +1929,7 @@
       ongletInitial: route().vue === 'reglages' ? 'reglages' : 'vue',
       page: brouillonReglages.page,
       onglets: [{ id: 'reglages', libelle: 'Général', rendre: function (zone) { zone.__rendu = reglagesPropres; zone.innerHTML = reglagesPropres(); brancherVoteControle(zone); } },
+        { id: 'propositions', libelle: 'Propositions', rendre: function (zone) { zone.__rendu = reglagesPropositions; zone.innerHTML = reglagesPropositions(); brancherVoteControle(zone); } },
         { id: 'votes', libelle: 'Votes et dépôts', rendre: function (zone) { zone.__rendu = ongletVotes; zone.innerHTML = ongletVotes(); brancherVoteControle(zone); } },
         { id: 'donnees', libelle: 'Données', rendre: rendreDonnees }],
       // Aperçu réel : l'outil lui-même s'affiche sous l'en-tête, avec les listes en cours de saisie (même non enregistrées).
