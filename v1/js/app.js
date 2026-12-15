@@ -278,7 +278,12 @@
   // L'identité gardée dans le navigateur sert à l'affichage ; elle est revérifiée auprès de Grist
   // avant la première écriture, car un ordinateur partagé peut changer de personne connectée.
   var cleMoi = null, moiVerifie = false;
+  // Document de démonstration (réglage) : personne n'est inscrit dans Votants ; votes et dépôts portent
+  // une identité fictive, pour qu'un document montré à d'autres ne garde aucune adresse réelle.
+  var AUTEUR_DEMO = 'demonstration@exemple.fr', NOM_DEMO = 'Démonstration';
+  function modeDemonstration() { return !DEMO && !PUBLIC && reglages.demonstration === true; }
   function identifier() {
+    if (modeDemonstration()) { moi = { email: AUTEUR_DEMO, nom: NOM_DEMO }; moiVerifie = true; return Promise.resolve(); }
     if (DEMO || PUBLIC || moi) return Promise.resolve();
     return grist.docApi.getDocName().catch(function () { return 'doc'; }).then(function (nomDoc) {
       cleMoi = 'gd-moi-' + nomDoc;
@@ -384,8 +389,26 @@
   // Écritures
   // ---------------------------------------------------------------------------
 
+  function anonymiser(actions) {
+    if (!modeDemonstration()) return actions;
+    var fixe = { Votes: { Votant: AUTEUR_DEMO }, Propositions: { Deposee_par: NOM_DEMO } };
+    return actions.map(function (a) {
+      var f = fixe[a[1]];
+      if (!f) return a;
+      if (a[0] === 'AddRecord') {
+        var v = Object.assign({}, a[3]); Object.keys(f).forEach(function (k) { if (v[k] == null || v[k] === '') v[k] = f[k]; });
+        return [a[0], a[1], a[2], v];
+      }
+      if (a[0] === 'BulkAddRecord') {
+        var n = a[2].length, c = Object.assign({}, a[3]);
+        Object.keys(f).forEach(function (k) { if (!c[k]) { c[k] = []; for (var i = 0; i < n; i++) c[k].push(f[k]); } });
+        return [a[0], a[1], a[2], c];
+      }
+      return a;
+    });
+  }
   function ecrire(actions) {
-    if (!DEMO) return grist.docApi.applyUserActions(actions);
+    if (!DEMO) return grist.docApi.applyUserActions(anonymiser(actions));
     var ret = [];
     actions.forEach(function (a) {
       var t = a[1];
@@ -615,6 +638,7 @@
   }
   function blocLectureSeule() {
     if (PUBLIC) return '';
+    if (modeDemonstration()) return '<div class="fr-notice fr-notice--info gd-alerte"><div class="fr-container"><div class="fr-notice__body"><p class="fr-notice__title">Document de démonstration : votre adresse n\'est pas enregistrée, les votes et dépôts portent une identité fictive.</p></div></div></div>';
     return lectureSeule ? '<div class="fr-notice fr-notice--info gd-alerte"><div class="fr-container"><div class="fr-notice__body"><p class="fr-notice__title">Vous consultez ce document en lecture seule : vous ne pouvez ni déposer ni voter.</p></div></div></div>' : '';
   }
 
@@ -1029,7 +1053,11 @@
       h += '<div class="fr-input-group"><label class="fr-label" for="rg-' + l[0] + '">' + esc(l[1]) + '<span class="fr-hint-text">Colonne ' + l[2] + '.' + l[3] + '. ' + esc(l[4]) + '</span></label>' +
         '<textarea class="fr-input" rows="5" id="rg-' + l[0] + '">' + esc((b.listes[l[0]] && b.listes[l[0]].length ? b.listes[l[0]] : DEFAUTS[l[0]]).join('\n')) + '</textarea></div>';
     });
-    return h + blocChampsPerso() + '</div>';
+    return h + blocChampsPerso() +
+      '<h2 class="fr-h5 fr-mt-4w">Document de démonstration</h2>' +
+      '<div class="fr-checkbox-group"><input type="checkbox" id="rg-demo"' + (b.demonstration ? ' checked' : '') + '>' +
+      '<label class="fr-label" for="rg-demo">Ce document sert de démonstration<span class="fr-hint-text">Personne n\'est inscrit dans Votants et les votes et dépôts portent une identité fictive (' + AUTEUR_DEMO + '). À cocher pour un document montré à d\'autres, jamais pour une vraie consultation : tous les votes compteraient pour une seule personne.</span></label></div>' +
+      '</div>';
   }
   // --- Vote public contrôlé : codes personnels -------------------------------
 
@@ -1931,6 +1959,8 @@
       var v = document.getElementById('rg-' + l[0]).value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
       if (!v.length || v.join('|') === DEFAUTS[l[0]].join('|')) delete b.listes[l[0]]; else b.listes[l[0]] = v;
     });
+    var cd = document.getElementById('rg-demo');
+    if (cd) { if (cd.checked) b.demonstration = true; else delete b.demonstration; }
     var actions = colonnesChampsPerso(b);
     var nomCol = meta.nomColConfig || NOM_COLONNE_CONFIG;
     if (!meta.colConfig) actions.push(['AddColumn', 'Consultations', nomCol, { type: 'Text', label: nomCol }]);
