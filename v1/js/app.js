@@ -82,7 +82,7 @@
     reglages = r || {};
     var l = reglages.listes || {};
     Object.keys(DEFAUTS).forEach(function (k) { L[k] = Array.isArray(l[k]) && l[k].length ? l[k] : DEFAUTS[k]; });
-    var page = Object.assign({ marque: '', titre: 'Consultations', pied: { accessibilite: '' } }, reglages.page || {});
+    var page = Object.assign({ marque: 'République\nfrançaise', titre: 'Consultations', pied: { accessibilite: '' } }, reglages.page || {});
     if (window.PageDSFR) {
       var cible = window.PageDSFR.appliquer(page, { entete: document.getElementById('entete'), pied: document.getElementById('pied'), accueil: '#/' });
       cible.entete.id = 'entete';
@@ -1916,7 +1916,7 @@
     var z = document.getElementById('gd-coque');
     if (configLab || !z || !window.ConfigLab) return;
     brouillonReglages = JSON.parse(JSON.stringify(reglages || {}));
-    brouillonReglages.page = brouillonReglages.page || { marque: '', titre: 'Consultations', pied: { accessibilite: '' } };
+    brouillonReglages.page = brouillonReglages.page || { marque: 'République\nfrançaise', titre: 'Consultations', pied: { accessibilite: '' } };
     configLab = window.ConfigLab.monter(z, {
       nom: 'Widget consultation',
       vue: { libelle: 'Consultations', element: app },
