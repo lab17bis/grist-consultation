@@ -526,6 +526,21 @@
     return { vue: 'accueil' };
   }
 
+  // Détail par élément du compteur de visites (commun/visites.js) : une consultation et chacune de ses propositions.
+  // Sans effet tant que le document ne l'a pas activé ; l'onglet de gestion et la démonstration ne comptent rien.
+  function compterVue(r) {
+    if (DEMO || !window.VisitesLab) return;
+    var c = r.id ? consultation(r.id) : null;
+    if (!c) return;
+    var nom = c.Titre || 'Consultation sans titre', element = '';
+    if (r.vue === 'consultation' && r.onglet !== 'gerer') element = nom;
+    else if (r.vue === 'proposition') {
+      var p = (idx.Propositions || {})[r.pid];
+      if (p && num(p.Consultation) === r.id && !(masquee(p) && PUBLIC)) element = nom + ' › ' + (p.Titre || 'Sans titre');
+    }
+    if (element) { try { window.VisitesLab.evenement({ action: 'Consultation', element: element, outil: 'grist-consultation' }); } catch (e) { /* le compteur ne doit jamais gêner */ } }
+  }
+
   function rendre() {
     var r = route(), html;
     monterCoque();
@@ -545,6 +560,7 @@
     else if (r.vue === 'nouvelle') html = vueGerer(null);
     else html = vueAccueil();
     app.innerHTML = blocColonnesManquantes() + html;
+    compterVue(r);
     chargerImages();
   }
 
@@ -1931,7 +1947,7 @@
       onglets: [{ id: 'reglages', libelle: 'Général', rendre: function (zone) { zone.__rendu = reglagesPropres; zone.innerHTML = reglagesPropres(); brancherVoteControle(zone); } },
         { id: 'propositions', libelle: 'Propositions', rendre: function (zone) { zone.__rendu = reglagesPropositions; zone.innerHTML = reglagesPropositions(); brancherVoteControle(zone); } },
         { id: 'votes', libelle: 'Votes et dépôts', rendre: function (zone) { zone.__rendu = ongletVotes; zone.innerHTML = ongletVotes(); brancherVoteControle(zone); } },
-        { id: 'donnees', libelle: 'Données', rendre: rendreDonnees }],
+        { id: 'donnees', libelle: 'Données', rendre: rendreDonnees }].concat(window.VisitesLab ? [{ id: 'statistiques', libelle: 'Statistiques', rendre: function (zone) { window.VisitesLab.monterStatistiques(zone, { outil: 'grist-consultation', detail: true }); } }] : []),
       // Aperçu réel : l'outil lui-même s'affiche sous l'en-tête, avec les listes en cours de saisie (même non enregistrées).
       surApercu: function (ouvert) {
         if (ouvert && configLab && configLab.estModifie() && brouillonReglages) {
