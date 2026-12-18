@@ -1941,13 +1941,14 @@
     brouillonReglages.page = brouillonReglages.page || { marque: 'République\nfrançaise', titre: 'Consultations', pied: { accessibilite: '' } };
     configLab = window.ConfigLab.monter(z, {
       nom: 'Widget consultation',
+      outil: 'grist-consultation', detail: true,
       vue: { libelle: 'Consultations', element: app },
       ongletInitial: route().vue === 'reglages' ? 'reglages' : 'vue',
       page: brouillonReglages.page,
       onglets: [{ id: 'reglages', libelle: 'Général', rendre: function (zone) { zone.__rendu = reglagesPropres; zone.innerHTML = reglagesPropres(); brancherVoteControle(zone); } },
         { id: 'propositions', libelle: 'Propositions', rendre: function (zone) { zone.__rendu = reglagesPropositions; zone.innerHTML = reglagesPropositions(); brancherVoteControle(zone); } },
         { id: 'votes', libelle: 'Votes et dépôts', rendre: function (zone) { zone.__rendu = ongletVotes; zone.innerHTML = ongletVotes(); brancherVoteControle(zone); } },
-        { id: 'donnees', libelle: 'Données', rendre: rendreDonnees }].concat(window.VisitesLab ? [{ id: 'statistiques', libelle: 'Statistiques', rendre: function (zone) { window.VisitesLab.monterStatistiques(zone, { outil: 'grist-consultation', detail: true }); } }] : []),
+        { id: 'donnees', libelle: 'Données', rendre: rendreDonnees }],
       // Aperçu réel : l'outil lui-même s'affiche sous l'en-tête, avec les listes en cours de saisie (même non enregistrées).
       surApercu: function (ouvert) {
         if (ouvert && configLab && configLab.estModifie() && brouillonReglages) {
