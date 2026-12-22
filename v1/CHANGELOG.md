@@ -3,6 +3,16 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-22 (corrections issues de l'audit)
+- Liste des codes de vote (CSV) : un destinataire qui commence par `=`, `+`, `-` ou `@` n'est plus lu comme une formule par un tableur.
+- Formulaire de vote créé par l'outil : une mention indique que les personnes qui gèrent la consultation peuvent relier un vote à un code ou à une adresse. Les formulaires déjà créés ne changent pas.
+- Réglages : fermer ou recharger la page avec des réglages non enregistrés demande une confirmation. (Changer de page dans Grist retire le widget sans prévenir : aucun widget ne peut l'empêcher.)
+- Accessibilité des réglages : la rubrique ouverte est annoncée comme titre et comme zone principale de la page.
+- Téléphone : les sous-rubriques des réglages s'affichent sous les onglets, et non plus au-dessus ; plus de débordement en largeur.
+- Pages publiques : un bandeau prévient quand le document affiché est hébergé sur un serveur qui n'est pas reconnu comme un serveur de l'administration (`commun/instances.js`). Rien n'est bloqué. Copie hébergée ailleurs : ajoutez votre serveur à la liste.
+- Politique de sécurité : jsDelivr n'est plus autorisé.
+- Publication : contrôle rapide des pages (`tests/test_fumee.py`), étiquette à chaque version stable (`outils/publier-version.sh`) et retour arrière (`outils/revenir-version.sh`).
+
 ## 2026-12-18 (détail du compteur de visites)
 - Compteur de visites : `commun/visites.js` recopié (nouvel appel facultatif `VisitesLab.evenement()` pour compter une action sur un élément ; colonnes `Action` et `Element` de la table `Visites`, ajoutées par le bouton *Activer le suivi détaillé* de l'onglet Statistiques ; un document sans ces colonnes continue de fonctionner tel quel).
 - Détail par élément : chaque consultation et chaque proposition ouvertes sont comptées (l'onglet de gestion et la démonstration ne comptent rien). L'onglet *Statistiques* de l'éditeur propose le suivi détaillé (nouvelle option `detail` de `commun/configuration.js`).
