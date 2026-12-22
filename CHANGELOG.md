@@ -3,6 +3,12 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## En essai (adresse sans numéro, pas encore dans v1)
+- Résultats retenus jusqu'à la clôture : quand *Résultats visibles* n'est pas « Toujours », Grist n'envoie plus les votes aux lecteurs ni à la page publique avant la clôture. Jusqu'ici, ils étaient seulement cachés à l'écran. Trois colonnes calculées `Resultats_masques` (`Consultations`, `Votes`, `Votes_publics`) et deux règles d'accès, ajoutées par *Mettre à jour le contrôle du vote*. Les éditeurs du document gardent la lecture des votes.
+- Page publique : le nombre de participants est caché avec les résultats.
+- Première installation du vote : la règle qui cache l'adresse des votants, les codes et les courriels aux visiteurs sans compte est posée tout de suite. Elle ne l'était qu'au passage suivant par *Réglages › Données* ou à la mise à jour du contrôle.
+- Règles d'accès de l'outil : une règle ajoutée par une nouvelle version est posée même si les précédentes sont déjà en place.
+
 ## 2026-12-22 (corrections issues de l'audit)
 - Liste des codes de vote (CSV) : un destinataire qui commence par `=`, `+`, `-` ou `@` n'est plus lu comme une formule par un tableur.
 - Formulaire de vote créé par l'outil : une mention indique que les personnes qui gèrent la consultation peuvent relier un vote à un code ou à une adresse. Les formulaires déjà créés ne changent pas.

@@ -75,7 +75,7 @@
     getDocName: function () { return Promise.resolve('doc-test'); },
     getAccessToken: function () { return Promise.resolve({ token: 'jeton', baseUrl: 'https://grist.test/api/docs/doc-test', ttlMsecs: 300000 }); },
     applyUserActions: function (actions) {
-      var ret = [];
+      var ret = [], provisoires = {}; // identifiants négatifs : lignes créées plus haut dans le même envoi
       try {
         actions.forEach(function (a) {
           M.journal.push(a[0] + ' ' + a[1]);
@@ -104,10 +104,11 @@
             case 'ModifyColumn': Object.assign(doc[t].colonnes[a[2]], a[3]); ret.push(null); break;
             case 'SetDisplayFormula': ret.push(null); break;
             case 'AddRecord': ret.push(ajouter(t, a[3] || {})); break;
-            case 'BulkAddRecord': ret.push(a[2].map(function (x, i) { var ch = {}; Object.keys(a[3]).forEach(function (k) { ch[k] = a[3][k][i]; }); return ajouter(t, ch); })); break;
+            case 'BulkAddRecord': ret.push(a[2].map(function (x, i) { var ch = {}; Object.keys(a[3]).forEach(function (k) { ch[k] = a[3][k][i]; }); if (ch.resource < 0) ch.resource = provisoires[ch.resource]; var nid = ajouter(t, ch); if (x < 0) provisoires[x] = nid; return nid; })); break;
             case 'UpdateRecord': { var l = doc[t].lignes.filter(function (x) { return x.id === a[2]; })[0]; if (!l) throw new Error('ligne absente'); Object.assign(l, a[3]); ret.push(null); break; }
             case 'BulkUpdateRecord': a[2].forEach(function (id, i) { var l = doc[t].lignes.filter(function (x) { return x.id === id; })[0]; if (!l) throw new Error('ligne absente'); Object.keys(a[3]).forEach(function (k) { l[k] = a[3][k][i]; }); }); ret.push(null); break;
             case 'RemoveRecord': doc[t].lignes = doc[t].lignes.filter(function (x) { return x.id !== a[2]; }); ret.push(null); break;
+            case 'BulkRemoveRecord': doc[t].lignes = doc[t].lignes.filter(function (x) { return a[2].indexOf(x.id) < 0; }); ret.push(null); break;
             default: throw new Error('action non simulée : ' + a[0]);
           }
         });

@@ -342,11 +342,16 @@
   function depotOuvert(c) { return !echue(c) && (c.Phase === 'Dépôt et vote' || c.Phase === 'Dépôt seulement'); }
   function close(c) { return c.Phase === 'Close' || echue(c); }
   function aVote(c) { return mesVotes(c.id).length > 0; }
+  // Page publique : Grist retient les votes tant que la colonne Resultats_masques est vraie (règle d'accès). Elle suit l'horloge
+  // de Grist, avec jusqu'à une heure de retard sur la date d'échéance : ne pas annoncer un résultat vide pendant ce temps.
   function resultatsVisibles(c) {
+    if (lectureSeule && c.Resultats_masques === true) return false;
     if (close(c)) return true;
     var v = c.Resultats || VISIBILITES[0];
     return v === 'Toujours' || (v === 'Après avoir voté' && aVote(c));
   }
+  // Le nombre de participants est un début de résultat : caché avec eux sur la page publique (Grist n'y donne d'ailleurs aucun vote).
+  function texteParticipants(c) { return lectureSeule && !resultatsVisibles(c) ? '' : pluriel(participants(c.id), 'participant'); }
   function phaseTexte(c) {
     if (echue(c) && c.Phase !== 'Close') return 'Clos (échéance passée)';
     return libellePhase(c.Phase || PHASES[0]);
@@ -593,8 +598,8 @@
   // --- Accueil --------------------------------------------------------------
 
   function carteConsultation(c) {
-    var props = propositionsDe(c.id), n = participants(c.id);
-    var info = [pluriel(props.length, 'proposition'), pluriel(n, 'participant')];
+    var props = propositionsDe(c.id);
+    var info = [pluriel(props.length, 'proposition'), texteParticipants(c)].filter(Boolean);
     if (c.Echeance) info.push((echue(c) ? 'close le ' : 'jusqu\'au ') + dateTexte(c.Echeance));
     return '<div class="fr-card fr-enlarge-link"><div class="fr-card__body"><div class="fr-card__content">' +
       '<h2 class="fr-card__title"><a href="#/c/' + c.id + '">' + esc(c.Titre || 'Consultation sans titre') + '</a></h2>' +
@@ -667,7 +672,7 @@
     var infos = [];
     if (c.Echeance) infos.push((echue(c) ? 'Close le ' : 'Ouverte jusqu\'au ') + dateTexte(c.Echeance));
     infos.push(pluriel(propositionsDe(c.id).length, 'proposition'));
-    infos.push(pluriel(participants(c.id), 'participant'));
+    if (texteParticipants(c)) infos.push(texteParticipants(c));
     return filAriane([['Consultations', '#/'], [c.Titre || 'Consultation', '#/c/' + c.id]]) +
       '<div class="gd-titre-ligne"><div><h1 class="fr-h3">' + esc(c.Titre || 'Consultation sans titre') + '</h1>' +
       (c.Question ? '<p class="fr-text--lead gd-question">' + esc(c.Question) + '</p>' : '') +
@@ -1164,6 +1169,14 @@
   }
   var FORMULE_VALIDE = formuleValide('Votes');
   var FORMULE_VALIDE_PUBLIC = formuleValide(TABLE_PUBLICS);
+  // Résultats retenus jusqu'à la clôture : vrai tant que la consultation n'est pas close et que ses résultats ne sont pas « Toujours »
+  // visibles. Calculé dans Consultations, repris dans les tables de votes : une règle d'accès ne lit que les colonnes de sa table.
+  var FORMULE_MASQUES = [
+    "if $Phase == 'Close' or ($Echeance and $Echeance < TODAY()):",
+    "  return False",
+    "return $Resultats in ('Après avoir voté', 'À la clôture')"].join('\n');
+  var FORMULE_MASQUES_VOTE = "bool($Consultation and $Consultation.Resultats_masques)";
+  var COLONNES_MASQUES = [['Consultations', FORMULE_MASQUES], ['Votes', FORMULE_MASQUES_VOTE], [TABLE_PUBLICS, FORMULE_MASQUES_VOTE]];
   var ALPHABET_CODES = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   function nouveauCode(deja) {
     var limite = 256 - (256 % ALPHABET_CODES.length);
@@ -1191,7 +1204,8 @@
     var bu = colonne('Votes', 'Bulletin'), bp = colonne(TABLE_PUBLICS, 'Bulletin'), ut = colonne(TABLE_CODES, 'Utilise');
     return !!(controleInstalle() && colonne('Votes', 'Courriel') && colonne('Consultations', 'Identification') && bu && bu.type === 'Text' && bu.formula === FORMULE_BULLETIN &&
       bp && bp.formula === FORMULE_BULLETIN_PUBLIC && (colonne(TABLE_PUBLICS, 'Proposition') || {}).visibleCol && ut && ut.formula === FORMULE_UTILISE && colonne('Consultations', 'Cloture_vote') &&
-      (colonne('Votes', 'Valide') || {}).formula === FORMULE_VALIDE && (colonne(TABLE_PUBLICS, 'Valide') || {}).formula === FORMULE_VALIDE_PUBLIC);
+      (colonne('Votes', 'Valide') || {}).formula === FORMULE_VALIDE && (colonne(TABLE_PUBLICS, 'Valide') || {}).formula === FORMULE_VALIDE_PUBLIC &&
+      COLONNES_MASQUES.every(function (m) { return (colonne(m[0], 'Resultats_masques') || {}).formula === m[1]; }));
   }
   // Un formulaire Grist publié sur la table Votes permet d'y écrire toutes les colonnes, y compris Votant : à signaler.
   function formulairePublieSurVotes() {
@@ -1572,7 +1586,7 @@
     var cs = data.Consultations || [];
     if (!vc.consultation && cs.length) vc.consultation = cs[0].id;
     var cons = consultation(vc.consultation), niv = niveauDe(cons);
-    if (controleInstalle() && !controleAJour()) h += '<p class="fr-text--sm">Une mise à jour du contrôle du vote est disponible (échéance, gel à la clôture, formules). Les données existantes ne sont pas modifiées.</p><button type="button" class="fr-btn fr-btn--secondary fr-mb-2w" data-vc="activer">Mettre à jour le contrôle du vote</button>';
+    if (controleInstalle() && !controleAJour()) h += '<p class="fr-text--sm">Une mise à jour du contrôle du vote est disponible (échéance, gel à la clôture, résultats retenus jusqu\'à la clôture, formules). Les données existantes ne sont pas modifiées.</p><button type="button" class="fr-btn fr-btn--secondary fr-mb-2w" data-vc="activer">Mettre à jour le contrôle du vote</button>';
     var choisi = installe || (cons && cons.Identification) ? niv.id : '';
     h += '<div class="fr-select-group"><label class="fr-label" for="vc-consultation">Consultation à régler<span class="fr-hint-text">Chaque consultation a sa façon de voter ; le formulaire de vote est commun à toutes. Répétez le choix pour chacune.</span></label><select class="fr-select" id="vc-consultation">' +
       cs.map(function (c) { return '<option value="' + c.id + '"' + (c.id === vc.consultation ? ' selected' : '') + '>' + esc(c.Titre || ('Consultation ' + c.id)) + '</option>'; }).join('') + '</select></div>' +
@@ -1718,6 +1732,11 @@
     var vp = colonne(TABLE_PUBLICS, 'Valide');
     if (!vp) acts.push(['AddColumn', TABLE_PUBLICS, 'Valide', { type: 'Bool', isFormula: true, formula: FORMULE_VALIDE_PUBLIC }]);
     else if (vp.formula !== FORMULE_VALIDE_PUBLIC) acts.push(['ModifyColumn', TABLE_PUBLICS, 'Valide', { type: 'Bool', isFormula: true, formula: FORMULE_VALIDE_PUBLIC }]);
+    COLONNES_MASQUES.forEach(function (m) {
+      var x = colonne(m[0], 'Resultats_masques');
+      if (!x) acts.push(['AddColumn', m[0], 'Resultats_masques', { type: 'Bool', isFormula: true, formula: m[1] }]);
+      else if (x.formula !== m[1]) acts.push(['ModifyColumn', m[0], 'Resultats_masques', { type: 'Bool', isFormula: true, formula: m[1] }]);
+    });
     var ut = colonne(TABLE_CODES, 'Utilise');
     if (!ut) acts.push(['AddColumn', TABLE_CODES, 'Utilise', { type: 'Bool', isFormula: true, formula: FORMULE_UTILISE }]);
     else if (ut.formula !== FORMULE_UTILISE) acts.push(['ModifyColumn', TABLE_CODES, 'Utilise', { formula: FORMULE_UTILISE }]);
@@ -1725,7 +1744,8 @@
       return Promise.all([grist.docApi.fetchTable('_grist_Tables'), grist.docApi.fetchTable('_grist_Tables_column')]).then(function (m) {
         meta.tables = lignesDepuisColonnes(m[0]); meta.colonnes = lignesDepuisColonnes(m[1]);
         var aff = actionsAffichageRefs();
-        return aff.length ? grist.docApi.applyUserActions(aff) : null;
+        // Relire les colonnes : le contrôle n'est reconnu à jour (et la règle qui cache les votants n'est posée) qu'avec ces libellés.
+        return aff.length ? grist.docApi.applyUserActions(aff).then(function () { return grist.docApi.fetchTable('_grist_Tables_column'); }).then(function (c) { meta.colonnes = lignesDepuisColonnes(c); }) : null;
       });
     }).then(function () { aclDonnees = null; return poserRegles(); });
   }
@@ -1902,7 +1922,18 @@
   // (formule Bulletin à jour) : sinon la page publique ne pourrait plus les compter.
   var REGLE_VOTANT = { table: 'Votes', cols: 'Votant,Code,Courriel', formule: 'not user.IsLoggedIn', droits: '-R',
     memo: 'Les votants et les codes ne sont pas lisibles sans compte', effet: 'l\'adresse des votants, les codes et les courriels saisis ne sont pas lisibles sans compte (document public) ; la page publique compte les votes par leur numéro' };
-  function reglesAcces() { return REGLES_ACCES.concat(controleAJour() ? [REGLE_VOTANT] : []); }
+  // Les votes d'une consultation dont les résultats sont retenus ne sont pas envoyés aux personnes qui ne gèrent pas le document.
+  // Les éditeurs gardent la lecture : ils voteraient à l'aveugle sur leurs propres votes et ne pourraient plus gérer la consultation.
+  function reglesMasques() {
+    var qui = 'user.Access != OWNER and user.Access != EDITOR and rec.Resultats_masques';
+    return [
+      { table: 'Votes', cols: '*', formule: qui + ' and rec.Votant != user.Email', droits: '-R',
+        memo: 'Les votes sont retenus jusqu\'à la clôture', effet: 'quand les résultats ne sont pas visibles « Toujours », les votes ne sont lus que par les propriétaires et les éditeurs jusqu\'à la clôture' },
+      { table: TABLE_PUBLICS, cols: '*', formule: qui, droits: '-R',
+        memo: 'Les votes du formulaire public sont retenus jusqu\'à la clôture', effet: 'même protection pour les votes du formulaire public : la page publique ne reçoit aucun vote avant la clôture' }
+    ].filter(function (x) { return colonne(x.table, 'Resultats_masques'); });
+  }
+  function reglesAcces() { return REGLES_ACCES.concat(reglesMasques(), controleAJour() ? [REGLE_VOTANT] : []); }
   var NOTE_REGLES = 'Un formulaire Grist publié peut écrire toutes les colonnes de sa table, sans tenir compte des règles d\'accès : publiez le formulaire de vote sur <code>' + TABLE_PUBLICS + '</code>, jamais sur <code>Votes</code>, et le formulaire de dépôt sur <code>' + TABLE_DEPOTS + '</code>, jamais sur <code>Propositions</code>. Ne masquez jamais les colonnes <code>Bulletin</code> ni <code>Valide</code> : l\'outil en a besoin pour compter les votes. Après la pose des règles, testez un vote en navigation privée.';
   // Colonnes de lien facultatives vers l'annuaire (grist-annuaire, grist-projet) : le texte saisi est gardé.
   var LIENS = window.DonneesLab && DonneesLab.lienStructure ? [
@@ -1910,7 +1941,7 @@
     DonneesLab.lienStructure('Propositions', 'Structure', 'relie la structure déclarée de la proposition à sa fiche (par son nom ou son sigle)'),
     DonneesLab.lienEmail('Votants', 'Email', 'Personne_fiche', 'relie chaque votant à sa fiche de l\'annuaire par son adresse : participation par structure, sans rien changer au vote')] : [];
   var aclDonnees = null;
-  function optionsDonnees() { return { demo: DEMO, tables: TABLES.concat([TABLE_CODES, TABLE_PUBLICS, TABLE_DEPOTS].filter(tableExiste)), partage: PARTAGE, regles: reglesAcces(), noteRegles: NOTE_REGLES, liens: LIENS }; }
+  function optionsDonnees() { return { demo: DEMO, tables: TABLES.concat([TABLE_CODES, TABLE_PUBLICS, TABLE_DEPOTS].filter(tableExiste)), partage: PARTAGE, regles: reglesAcces(), anciens: [], noteRegles: NOTE_REGLES, liens: LIENS }; }
   function rendreDonnees(zone) {
     if (!window.DonneesLab) { zone.innerHTML = ''; return; }
     if (!DEMO && !aclDonnees) DonneesLab.lire().then(function (a) { aclDonnees = a; if (configLab) configLab.rafraichir('donnees'); });
@@ -1922,7 +1953,7 @@
       if (!b || b.disabled) return;
       b.disabled = true;
       var regles = b.getAttribute('data-donnees') === 'regles';
-      (regles ? DonneesLab.installerRegles(aclDonnees, meta, reglesAcces()) : DonneesLab.ajouterLiens(meta, LIENS).then(function (n) { return charger().then(function () { return n; }); })).then(function (n) {
+      (regles ? DonneesLab.installerRegles(aclDonnees, meta, reglesAcces(), []) : DonneesLab.ajouterLiens(meta, LIENS).then(function (n) { return charger().then(function () { return n; }); })).then(function (n) {
         aclDonnees = null;
         if (configLab) configLab.message('success', regles ? n + ' règle(s) d\'accès installée(s). Grist recharge le document.' : n + ' colonne(s) de lien ajoutée(s).');
         if (configLab) configLab.rafraichir('donnees');
@@ -1934,7 +1965,7 @@
   }
   function poserRegles() {
     if (DEMO || PUBLIC || !window.DonneesLab) return Promise.resolve(null);
-    return DonneesLab.lire().then(function (acl) { return DonneesLab.installerRegles(acl, meta, reglesAcces()); }).catch(function () { return null; });
+    return DonneesLab.lire().then(function (acl) { return DonneesLab.installerRegles(acl, meta, reglesAcces(), []); }).catch(function () { return null; });
   }
 
   var configLab = null, avantApercu = null;
