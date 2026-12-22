@@ -1215,6 +1215,8 @@
   function idAleatoire() { return 'v' + Math.random().toString(36).slice(2, 12); }
   // Questionnaire de vote : consultation et proposition préremplies par le lien, valeur du vote, code ou courriel selon le niveau
   // de chaque consultation (une question n'apparaît que pour les consultations qui la demandent).
+  // Le vote n'est pas anonyme pour les propriétaires du document : la personne le sait avant de voter (modifiable dans l'éditeur du questionnaire).
+  var MENTION_VOTE = 'Votre vote sert uniquement à cette consultation. Il n\'est pas affiché avec votre nom, mais les personnes qui gèrent la consultation peuvent le relier à votre code ou à votre adresse, si vous en saisissez.';
   function configQuestionnaireVote(lienGrist) {
     lienGrist = lienGrist || '';
     var cs = data.Consultations || [];
@@ -1232,7 +1234,7 @@
     page.boutons = []; page.sousTitre = '';
     return { version: 1, titre: 'Voter', introduction: 'Votre vote est enregistré à l\'envoi du formulaire.', page: page,
       envoi: { bouton: 'Voter', titreConfirmation: 'Votre vote a bien été enregistré', messageConfirmation: 'Merci pour votre participation. Le vote est pris en compte selon les règles de la consultation.', autreReponse: true },
-      mentionObligatoire: 'asterisque', mentionsDonnees: '',
+      mentionObligatoire: 'asterisque', mentionsDonnees: MENTION_VOTE,
       etapes: [{ id: 'e1', titre: '', description: '', condition: null, elements: elements }],
       publication: lienGrist ? { lienGrist: lienGrist } : {}, majLe: new Date().toISOString() };
   }
@@ -1773,10 +1775,12 @@
     grist.docApi.applyUserActions(acts).then(function () { return rafraichirVC(n + ' code' + (n > 1 ? 's' : '') + ' créé' + (n > 1 ? 's' : '') + '.'); })
       .catch(function (err) { vc.message = 'Création refusée par Grist. (' + ((err && err.message) || err) + ')'; redessinerReglages(); });
   }
+  // Un destinataire saisi « =… » ne doit pas devenir une formule dans le tableur.
+  function celluleSure(v) { v = String(v == null ? '' : v); return /^[=+\-@\t\r]/.test(v) ? "'" + v : v; }
   function telechargerCodes() {
     var cons = consultation(vc.consultation);
     var lignes = [['Destinataire', 'Code', 'Utilisé', 'Lien de vote personnel']].concat(codesDe(vc.consultation).map(function (x) { return [x.Destinataire || '', codeAffiche(x.Code), x.Utilise ? 'oui' : 'non', lienPersonnel(cons, x.Code)]; }));
-    var csv = '﻿' + lignes.map(function (l) { return l.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n');
+    var csv = '﻿' + lignes.map(function (l) { return l.map(function (v) { return '"' + celluleSure(v).replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n');
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'codes-de-vote.csv';
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
