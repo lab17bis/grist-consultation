@@ -3,9 +3,12 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
-## Version 2, 2026-12-23
+## 2026-12-24
 
-- Version 2 : une nouvelle adresse, `v2/`. La version 1 reste en service, inchangée. Pour changer, remplacez `v1` par `v2` dans l'adresse du widget ; tables et réglages sont repris tels quels.
+- Formulaire de dépôt dans un document où grist-reunion a déjà le sien : chacun a sa table (`Propositions_deposees` pour les dépôts). Auparavant, le second formulaire remplaçait le questionnaire du premier.
+- Une table `Arguments` que vous avez créée pour autre chose n'est jamais modifiée.
+- Questionnaires de vote et de dépôt : remplis dès leur création, avant même de coller le lien du formulaire.
+- Prêt pour une future version : quand le dépôt en annonce une, les propriétaires du document peuvent changer de version depuis l'éditeur, sans rien recopier. Rien ne s'affiche pour l'instant.
 - Thèmes : ranger les propositions en colonnes, au glisser-déposer ou par une liste, et réunir celles qui se ressemblent. Chacune garde son auteur, les votes s'additionnent, une personne compte une fois.
 - Arguments : pour et points d'attention sous chaque proposition, relus avant affichage si vous le souhaitez. On peut partager un avis déjà écrit.
 - Résultats sur deux critères au choix (mode Notation).

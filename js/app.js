@@ -46,7 +46,9 @@
   var TABLE_PUBLICS = 'Votes_publics';
   // Propositions envoyées par le formulaire public : table à part, car un formulaire Grist publié peut écrire toutes les colonnes de sa table.
   // Elles n'entrent dans Propositions que par « Rendre visible » (modération).
-  var TABLE_DEPOTS = 'Propositions_publiques';
+  // Dépôts du formulaire public. grist-reunion utilise le même nom pour les points proposés : quand la table présente dans le
+  // document est la sienne (pas de colonne Consultation), les dépôts vont dans une table à part, voir nommerDepots().
+  var DEPOTS_NOM = 'Propositions_publiques', DEPOTS_AUTRE = 'Propositions_deposees', TABLE_DEPOTS = DEPOTS_NOM;
   // Arguments pour et points d'attention : table facultative, créée quand on active les arguments d'une consultation.
   var TABLE_ARGUMENTS = 'Arguments';
   var ARGUMENTS_MODES = ['Désactivés', 'Relus avant affichage', 'Affichés tout de suite'];
@@ -170,7 +172,7 @@
     var config = Promise.all([grist.docApi.fetchTable('_grist_Tables'), grist.docApi.fetchTable('_grist_Tables_column')])
       .then(function (m) {
         var tables = lignesDepuisColonnes(m[0]), cols = lignesDepuisColonnes(m[1]);
-        meta.tables = tables; meta.colonnes = cols;
+        meta.tables = tables; meta.colonnes = cols; nommerDepots();
         var pSec = PUBLIC ? null : grist.docApi.fetchTable('_grist_Views_section').then(function (v) { meta.sections = lignesDepuisColonnes(v); }).catch(function () { meta.sections = null; });
         var t = tables.filter(function (x) { return x.tableId === 'Consultations'; })[0];
         var c = t && cols.filter(function (x) { return x.parentId === t.id && (x.colId === NOM_COLONNE_CONFIG || x.colId === ANCIEN_NOM_COLONNE_CONFIG); })[0];
@@ -191,7 +193,7 @@
       grist.docApi.fetchTable(TABLE_CODES).then(function (c) { data.Codes_vote = lignesDepuisColonnes(c); }).catch(function () { data.Codes_vote = []; }));
     // Dépôts du formulaire public en attente de modération : jamais lus par la page publique.
     lectures.push(PUBLIC ? Promise.resolve().then(function () { data.Propositions_publiques = []; }) :
-      grist.docApi.fetchTable(TABLE_DEPOTS).then(function (c) { data.Propositions_publiques = lignesDepuisColonnes(c); }).catch(function () { data.Propositions_publiques = []; }));
+      config.then(function () { return grist.docApi.fetchTable(TABLE_DEPOTS); }).then(function (c) { data.Propositions_publiques = lignesDepuisColonnes(c); }).catch(function () { data.Propositions_publiques = []; }));
     // Arguments (facultative) : la page publique ne lit que ceux que la règle d'accès lui donne, et n'affiche que ceux qui sont « Affichés ».
     lectures.push(grist.docApi.fetchTable(TABLE_ARGUMENTS).then(function (c) { data.Arguments = lignesDepuisColonnes(c); }).catch(function () { data.Arguments = []; }));
     // Projets de grist-projet (table Projets, facultative) : une proposition retenue peut y devenir un projet. Jamais lue par la page publique.
@@ -277,7 +279,7 @@
   }
   function indexer() {
     idx = {};
-    TABLES.concat([TABLE_DEPOTS, TABLE_ARGUMENTS]).forEach(function (t) { idx[t] = {}; (data[t] || []).forEach(function (l) { idx[t][l.id] = l; }); });
+    TABLES.concat([TABLE_DEPOTS, TABLE_ARGUMENTS]).forEach(function (t) { idx[t] = {}; ((t === TABLE_DEPOTS ? data.Propositions_publiques : data[t]) || []).forEach(function (l) { idx[t][l.id] = l; }); });
   }
 
   // Identification : la personne ajoute une ligne à Votants, dont les colonnes Email et Nom sont
@@ -949,7 +951,9 @@
 
   // --- Arguments : pour et points d'attention, sous une proposition ------------------
 
-  function argumentsInstalles() { return DEMO || tableExiste(TABLE_ARGUMENTS); }
+  function argumentsInstalles() { return DEMO || (tableExiste(TABLE_ARGUMENTS) && !argumentsAutres()); }
+  // Une table « Arguments » faite pour autre chose : on n'y touche pas.
+  function argumentsAutres() { return tableExiste(TABLE_ARGUMENTS) && !(colonne(TABLE_ARGUMENTS, 'Proposition') && colonne(TABLE_ARGUMENTS, 'Sens')); }
   function modeArguments(c) { var m = argumentsInstalles() && c ? c.Arguments : ''; return ARGUMENTS_MODES.indexOf(m) > 0 ? m : ARGUMENTS_MODES[0]; }
   function argumentsDe(pid) { return (data.Arguments || []).filter(function (a) { return num(a.Proposition) === pid && !num(a.Partage); }); }
   function partagesDe(a) { var s = {}; (data.Arguments || []).forEach(function (x) { if (num(x.Partage) === a.id) s[typeof x.Depose_par === 'string' && x.Depose_par ? x.Depose_par : 'p' + x.id] = x; }); return s; }
@@ -981,6 +985,7 @@
   // Onglet Gérer : activer les arguments, puis les relire.
   function vueReglageArguments(c) {
     var h = '<section class="fr-mt-6w"><h2 class="fr-h5" id="gd-arguments">Arguments</h2><p class="fr-text--sm">Sous chaque proposition, deux colonnes courtes : les arguments pour et les points d\'attention. Une personne peut partager un argument déjà écrit plutôt que le répéter.</p>';
+    if (!DEMO && argumentsAutres()) return h + '<p class="fr-text--sm">Ce document a déjà une table <code>Arguments</code> faite pour autre chose : le widget n\'y touche pas. Pour activer les arguments, renommez d\'abord cette table dans Grist.</p></section>';
     if (!DEMO && (!argumentsInstalles() || !colonne('Consultations', 'Arguments'))) {
       return h + '<p class="fr-text--sm">Pour les activer, le widget crée la table <code>Arguments</code>, avec ses règles d\'accès, et la colonne <code>Arguments</code> de la table Consultations. À faire par un propriétaire du document.</p><button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-action="installer-arguments">Créer la table Arguments</button></section>';
     }
@@ -1436,6 +1441,10 @@
   function codesDe(cid) { return (data.Codes_vote || []).filter(function (x) { return num(x.Consultation) === cid && x.Destinataire !== CODE_COMMUN; }); }
   function codeCommunDe(cid) { return (data.Codes_vote || []).filter(function (x) { return num(x.Consultation) === cid && x.Destinataire === CODE_COMMUN; })[0] || null; }
   // Le contrôle est-il installé, et à jour (formule d'identité, colonnes Courriel et Identification) ?
+  function nommerDepots() {
+    var aPart = !!colonne(DEPOTS_AUTRE, 'Consultation') || (tableExiste(DEPOTS_NOM) && !colonne(DEPOTS_NOM, 'Consultation') && !!colonne(DEPOTS_NOM, 'Reunion'));
+    TABLE_DEPOTS = aPart ? DEPOTS_AUTRE : DEPOTS_NOM;
+  }
   function tableExiste(t) { return meta.tables.some(function (x) { return x.tableId === t; }); }
   function controleInstalle() { return !!(colonne('Votes', 'Valide') && tableExiste(TABLE_CODES)); }
   function controleAJour() {
@@ -1463,7 +1472,7 @@
       try { var o = JSON.parse(sec.shareOptions || '{}'); return !!(o.publish && o.form); } catch (e) { return false; }
     });
   }
-  var URL_QUESTIONNAIRE = 'https://lab17bis.github.io/grist-questionnaire/v2/';
+  var URL_QUESTIONNAIRE = 'https://lab17bis.github.io/grist-questionnaire/v1/';
   function idAleatoire() { return 'v' + Math.random().toString(36).slice(2, 12); }
   // Questionnaire de vote : consultation et proposition préremplies par le lien, valeur du vote, code ou courriel selon le niveau
   // de chaque consultation (une question n'apparaît que pour les consultations qui la demandent).
@@ -1550,7 +1559,7 @@
     var ancien = lienGristEnregistre();
     var config = configQuestionnaireVote(ancien), desc = JSON.stringify(config);
     var colConfig = cols.filter(function (c) { return c.colId === 'Config_questionnaire'; })[0];
-    await G.applyUserActions([colConfig ? ['ModifyColumn', TABLE_PUBLICS, 'Config_questionnaire', { description: desc }] : ['AddColumn', TABLE_PUBLICS, 'Config_questionnaire', { type: 'Text', label: 'Config_questionnaire', description: desc }]]);
+    await G.applyUserActions((colConfig ? [] : [['AddColumn', TABLE_PUBLICS, 'Config_questionnaire', { type: 'Text', label: 'Config_questionnaire' }]]).concat([['ModifyColumn', TABLE_PUBLICS, 'Config_questionnaire', { description: desc }]]));
     cols = (await lg('_grist_Tables_column')).filter(function (c) { return c.parentId === tp.id; });
     champs = (await lg('_grist_Views_section_field')).filter(function (f) { return f.parentId === secId; });
     if (!champs.some(function (f) { return f.colRef === ref('Config_questionnaire'); })) await G.applyUserActions([['AddRecord', '_grist_Views_section_field', null, { parentId: secId, colRef: ref('Config_questionnaire'), parentPos: 200 }]]);
@@ -1655,6 +1664,8 @@
         meta.tables = lignesDepuisColonnes(mm[0]); meta.colonnes = lignesDepuisColonnes(mm[1]); meta.sections = lignesDepuisColonnes(mm[2]);
       });
     }
+    // Relu maintenant : un autre widget a pu créer sa table depuis l'ouverture de cette page.
+    await rafraichirMeta(); nommerDepots();
     if (!tableExiste(TABLE_DEPOTS)) {
       await G.applyUserActions([['AddTable', TABLE_DEPOTS, colonnesDepots()]]);
       await rafraichirMeta();
@@ -1700,7 +1711,7 @@
     var ancien = lienGristDepotEnregistre();
     var desc = JSON.stringify(configQuestionnaireDepot(ancien));
     var colConfig = cols.filter(function (c) { return c.colId === 'Config_questionnaire'; })[0];
-    await G.applyUserActions([colConfig ? ['ModifyColumn', TABLE_DEPOTS, 'Config_questionnaire', { description: desc }] : ['AddColumn', TABLE_DEPOTS, 'Config_questionnaire', { type: 'Text', label: 'Config_questionnaire', description: desc }]]);
+    await G.applyUserActions((colConfig ? [] : [['AddColumn', TABLE_DEPOTS, 'Config_questionnaire', { type: 'Text', label: 'Config_questionnaire' }]]).concat([['ModifyColumn', TABLE_DEPOTS, 'Config_questionnaire', { description: desc }]]));
     cols = (await lg('_grist_Tables_column')).filter(function (c) { return c.parentId === tp.id; });
     champs = (await lg('_grist_Views_section_field')).filter(function (f) { return f.parentId === secId; });
     if (!champs.some(function (f) { return f.colRef === ref('Config_questionnaire'); })) await G.applyUserActions([['AddRecord', '_grist_Views_section_field', null, { parentId: secId, colRef: ref('Config_questionnaire'), parentPos: 999 }]]);
@@ -2252,9 +2263,9 @@
           lienDoc: (brouillonReglages.publication && brouillonReglages.publication.lienDoc) || '',
           texte: 'Les consultations, propositions, résultats et suites données s\'affichent en page complète, sans compte Grist, en lecture seule. Les adresses de courriel des votants ne sont jamais lues par la page publique, mais protégez-les aussi dans les permissions avancées du document.',
           champs: [{ libelle: 'Lien du questionnaire de vote (facultatif)', aide: 'La page publique propose un bouton « Voter » vers ce lien. Avec grist-questionnaire, collez le lien DSFR du questionnaire de vote suivi de &pre_Consultation={consultation} : la consultation est déjà choisie. {consultation} est remplacé par le numéro de la consultation.',
-            exemple: 'https://lab17bis.github.io/grist-questionnaire/v2/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienVote) || '' },
+            exemple: 'https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienVote) || '' },
             { libelle: 'Lien du questionnaire de dépôt (facultatif)', aide: 'La page publique propose un bouton « Déposer une proposition » vers ce lien quand une consultation accepte les dépôts. Il est enregistré tout seul quand vous créez le formulaire de dépôt (Réglages › Votes et dépôts). {consultation} est remplacé par le numéro de la consultation.',
-              exemple: 'https://lab17bis.github.io/grist-questionnaire/v2/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienDepot) || '' }],
+              exemple: 'https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienDepot) || '' }],
           construire: function (l) { return window.GristPublic ? window.GristPublic.lien(location.href.split('#')[0].split('?')[0], { doc: l, table: 'Consultations' }) : null; },
           surChangement: function (l, champs) { brouillonReglages.publication = { lienDoc: l, lienVote: (champs && champs[0] && champs[0].valeur) || '', lienDepot: (champs && champs[1] && champs[1].valeur) || '' }; }
         } },

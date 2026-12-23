@@ -23,12 +23,12 @@ Chaque **consultation** a :
 
 Les propositions s'affichent par défaut dans un ordre au hasard, propre à chaque personne, pour ne pas avantager les premières déposées.
 
-Démonstration avec des données fictives (rien n'est enregistré) : <https://lab17bis.github.io/grist-consultation/v2/>
+Démonstration avec des données fictives (rien n'est enregistré) : <https://lab17bis.github.io/grist-consultation/v1/>
 
 ## Le brancher en 3 minutes
 
 1. **Créer un document Grist vide** (ou ouvrir un document existant).
-2. **Ajouter le widget** : *Ajouter › Ajouter une page › Personnalisé*, sur n'importe quelle table. Dans le panneau de droite, choisissez *URL personnalisée*, saisissez `https://lab17bis.github.io/grist-consultation/v2/` et donnez l'**accès complet au document**.
+2. **Ajouter le widget** : *Ajouter › Ajouter une page › Personnalisé*, sur n'importe quelle table. Dans le panneau de droite, choisissez *URL personnalisée*, saisissez `https://lab17bis.github.io/grist-consultation/v1/` et donnez l'**accès complet au document**.
 3. **Installer** : le widget propose *Créer les tables*, ou *Créer les tables avec un exemple fictif* pour essayer (sans votes). Il crée `Consultations`, `Propositions`, `Criteres`, `Votes` et `Votants` sans toucher aux tables existantes. À faire par un propriétaire du document.
 
 Invitez ensuite l'équipe dans le document (*Partager*) en **éditeur** : il faut pouvoir écrire pour déposer et voter. Une personne en lecture seule voit les propositions et les résultats, sans voter.
@@ -71,8 +71,7 @@ Les modes, étapes et visibilités sont utilisés par le code : ne les renommez 
 
 | Dossier ou fichier | Rôle |
 | --- | --- |
-| `v2/` | Version stable figée, servie à l'adresse `…/v2/`. Ne pas modifier à la main. |
-| `v1/` | Version précédente, toujours servie pour les documents qui l'utilisent. Ne pas modifier à la main. |
+| `v1/` | Version stable figée, servie à l'adresse `…/v1/`. Ne pas modifier à la main. |
 | `outils/figer-version.sh` | Copie la version en cours dans `vN/`. |
 | `index.html`, `js/app.js`, `css/app.css` | L'application : consultations, propositions, votes, résultats, suites, réglages |
 | `commun/` | En-tête et pied de page configurables, communs aux outils `grist-*` |
@@ -125,6 +124,8 @@ La page publique du widget ne permet pas de voter : elle est en lecture seule. P
 ## Déposer une proposition sans compte Grist
 
 Même parcours que le vote, en un clic. Dans *Réglages › Votes et dépôts*, le bloc *Dépôt de propositions sans compte Grist* crée la table `Propositions_publiques`, un formulaire Grist publié sur cette table, la page d'édition du questionnaire (grist-questionnaire) et ses questions (consultation déjà choisie par le lien, titre et description obligatoires, type, auteur, structure, lien, champs supplémentaires). Il reste à copier le lien du formulaire publié (Grist ne le donne pas aux widgets) et à le coller une fois. Un seul lien sert pour toutes les consultations ; la page publique affiche le bouton *Déposer une proposition* quand l'étape accepte les dépôts. Les questions suivent les listes et les champs supplémentaires réglés : la table et le questionnaire sont mis à jour tout seuls.
+
+Si le document contient déjà la table `Propositions_publiques` de grist-reunion, les dépôts vont dans `Propositions_deposees` : les deux formulaires restent indépendants.
 
 Les dépôts n'entrent jamais directement dans `Propositions` : un formulaire Grist publié peut écrire toutes les colonnes de sa table, y compris une case de validation. Ils attendent donc dans `Propositions_publiques`. L'onglet *Gérer* d'une consultation affiche *N à modérer* : *Rendre visible* copie la proposition dans `Propositions` (statut initial, champs supplémentaires repris), *Écarter* la met de côté. Les dépôts faits dans le widget, par des personnes connectées, sont visibles tout de suite.
 
@@ -190,11 +191,11 @@ Les propriétaires du document gardent tous les droits (pour corriger ou nettoye
 
 ## Version stable et version en cours
 
-Dans Grist, utilisez l'adresse de la **version stable** : `https://lab17bis.github.io/grist-consultation/v2/`. Elle ne change que pour corriger un défaut, sans toucher aux tables ni aux réglages. Une évolution qui les modifie paraît sous une nouvelle adresse (`v3/`) : les documents déjà en service gardent leur version tant que vous ne changez pas l'adresse du widget.
+Dans Grist, utilisez l'adresse de la **version stable** : `https://lab17bis.github.io/grist-consultation/v1/`. Elle ne change que pour corriger un défaut, sans toucher aux tables ni aux réglages. Une évolution qui les modifie paraît sous une nouvelle adresse (`v2/`) : les documents déjà en service restent sur `v1/` tant que vous ne changez pas l'adresse du widget.
 
-### Passer de la version 1 à la version 2
+### Annoncer une nouvelle version
 
-Dans le panneau de la vue Grist (*Widget personnalisé › URL*), remplacez `v1` par `v2` dans l'adresse. Les tables et les réglages sont les mêmes : rien n'est à recopier. La version 2 n'ajoute une table ou une colonne qu'à votre demande. Pour revenir en arrière, remettez `v1` : ce que la version 2 a ajouté est gardé, et ignoré. L'adresse `v1/` et les liens publics déjà diffusés restent en service ; les nouveautés vont dans `v2/`.
+Le fichier `versions.json`, à la racine du dépôt, permet d'annoncer une future version (`v2/`) aux documents en service. Tant que `proposer` vaut `false`, rien ne s'affiche. Une fois à `true`, les propriétaires d'un document voient un bandeau dans l'éditeur du widget : ils lisent les nouveautés, puis changent de version d'un clic, pour ce widget ou pour tous ceux du document. Seule l'adresse du widget change dans les vues ; les données, les tables, les réglages et les règles d'accès restent en place, et le retour en arrière est possible. Le format du fichier est décrit au début de `commun/migration.js`.
 
 L'adresse sans numéro (`https://lab17bis.github.io/grist-consultation/`) suit la version en cours de développement. Elle sert à essayer les nouveautés ; ne l'utilisez pas pour un document en service.
 
