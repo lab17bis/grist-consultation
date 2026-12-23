@@ -97,8 +97,6 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 
 .gd-pied { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; padding-top: .75rem; padding-bottom: .75rem; border-top: 1px solid var(--border-default-grey); font-size: .875rem; }
 .gd-pied__liens { display: flex; align-items: center; gap: 1rem; }
-.gd-pied__theme { display: flex; align-items: center; gap: .5rem; }
-.gd-pied__theme .fr-label, .gd-pied__theme .fr-select { margin: 0; width: auto; }
 
 @media print {
   .gd-ecran, .gd-onglets, .gd-ariane, #entete, #pied, .gd-pied { display: none !important; }
@@ -136,3 +134,11 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 }
 .gd-grille.gd-grille { margin-bottom: 0; }
 .gd-grille.gd-grille:last-child { margin-bottom: -1.5rem; }
+
+/* « Gérer » : ce qui est prêt et ce qui reste à faire avant d'inviter. */
+.gd-controle { border: 1px solid var(--border-default-grey); padding: 1rem 1.25rem; margin-bottom: 2rem; }
+.gd-controle h2 { margin-bottom: .5rem; }
+.gd-controle ul { list-style: none; margin: 0; padding: 0; }
+.gd-controle li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: .25rem .75rem; align-items: center; padding: .375rem 0; font-size: .875rem; }
+.gd-controle .fr-badge { justify-self: start; }
+@media (max-width: 36em) { .gd-controle li { grid-template-columns: 1fr; padding: .625rem 0; } .gd-controle .fr-link { justify-self: start; } }
