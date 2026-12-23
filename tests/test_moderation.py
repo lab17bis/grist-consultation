@@ -25,7 +25,7 @@ with sync_playwright() as p:
     pg.goto(URL + '#/c/1/resultats'); pg.wait_for_timeout(400)
     verifier('classement : sans les dépôts en attente', pg.locator('.gd-classement__ligne').count() == 5)
     pg.goto(URL + '#/c/1/gerer'); pg.wait_for_selector('[data-valider]')
-    verifier('gérer : 2 propositions à modérer', pg.locator('[data-valider]').count() == 2 and 'Modération des dépôts' in pg.locator('main, body').first.inner_text())
+    verifier('gérer : 2 propositions à modérer', pg.locator('[data-valider]').count() == 2 and 'Propositions : modérer et masquer' in pg.locator('main, body').first.inner_text())
     pg.locator('[data-valider="1"]').click(); pg.wait_for_timeout(300)
     verifier('rendre visible : reste 1 à modérer', pg.locator('[data-valider]').count() == 1)
     pg.locator('[data-rejeter="2"]').click(); pg.wait_for_timeout(300)

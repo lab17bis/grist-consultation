@@ -878,9 +878,14 @@
     var sansVote = props.filter(function (p) { return !soumise(p); }).map(function (p) { return { p: p }; });
     if (!res.length) return '<div class="fr-callout"><p class="fr-callout__text">Aucune proposition n\'est soumise au vote dans cette consultation.</p></div>' + vueSuites(c, sansVote, false);
     var n = participants(c.id), connus = data.Votants.length;
-    var h = '<ul class="gd-chiffres"><li><span class="gd-chiffres__n">' + n + '</span> participant' + (n > 1 ? 's' : '') + (connus >= n && connus ? ' sur ' + connus + ' personnes venues' : '') + '</li>' +
+    window.ExportLab.definir('resultats', {
+      csv: function () { return exporterResultats(c, res, sansVote); },
+      imprimer: function () { window.print(); },
+      copier: function () { return window.ExportLab.copier(texteResultats(c)); }
+    });
+    var h = '<div class="gd-resultats-tete">' + window.ExportLab.bouton('resultats', { csv: true, imprimer: true, copier: 'Copier le résumé' }) + '<ul class="gd-chiffres"><li><span class="gd-chiffres__n">' + n + '</span> participant' + (n > 1 ? 's' : '') + (connus >= n && connus ? ' sur ' + connus + ' personnes venues' : '') + '</li>' +
       '<li><span class="gd-chiffres__n">' + res.length + '</span> proposition' + (res.length > 1 ? 's' : '') + (sansVote.length ? ' soumise' + (res.length > 1 ? 's' : '') + ' au vote' : '') + '</li>' +
-      '<li><span class="gd-chiffres__n">' + votesDe(c.id).length + '</span> ' + (c.Mode === 'Notation' ? 'notes' : 'votes') + '</li></ul>' +
+      '<li><span class="gd-chiffres__n">' + votesDe(c.id).length + '</span> ' + (c.Mode === 'Notation' ? 'notes' : 'votes') + '</li></ul></div>' +
       '<h2 class="fr-h5">Classement</h2><ol class="gd-classement">' + res.map(function (r, i) {
         var part = Math.round(r.score / max * 100);
         return '<li class="gd-classement__ligne"><span class="gd-classement__rang">' + (i + 1) + '</span><div class="gd-classement__corps">' +
@@ -888,10 +893,14 @@
           '<div class="gd-barre" aria-hidden="true"><span style="width:' + part + '%"></span></div>' +
           '<p class="gd-meta">' + esc(scoreTexte(c, r)) + ' · ' + pluriel(r.votants, 'participant') +
           (c.Mode === 'Notation' && r.details.length > 1 ? ' · ' + r.details.map(function (d) { return esc(d.nom) + ' ' + (d.moyenne === null ? '–' : arrondi(d.moyenne, 1).toLocaleString('fr-FR')); }).join(', ') : '') + '</p></div></li>';
-      }).join('') + '</ol>' +
-      '<div class="gd-boutons gd-ecran"><button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-printer-line fr-btn--icon-left" data-action="imprimer">Imprimer ou enregistrer en PDF</button>' +
-      '<button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-clipboard-line fr-btn--icon-left" data-copier="' + c.id + '">Copier le résultat</button></div>';
+      }).join('') + '</ol>';
     return h + vueSuites(c, res.concat(sansVote), true);
+  }
+  // Export du classement : aucun nom de votant, seulement les totaux déjà affichés.
+  function exporterResultats(c, res, sansVote) {
+    return window.ExportLab.csv(c.Titre || 'resultats', [['Rang', 'Proposition', 'Résultat', 'Participants', 'État', 'Suite donnée']].concat(res.map(function (r, i) {
+      return [i + 1, r.p.Titre || '', scoreTexte(c, r), r.votants, r.p.Statut || '', r.p.Suite || ''];
+    }), sansVote.map(function (r) { return ['', r.p.Titre || '', 'Non soumise au vote', '', r.p.Statut || '', r.p.Suite || '']; })));
   }
   function texteResultats(c) {
     var res = resultats(c);
@@ -982,22 +991,29 @@
     champsPerso().forEach(function (c) { var v = d[c.id]; if (v !== undefined && v !== null && v !== '') ch[c.id] = v; });
     return ch;
   }
+  // Une seule liste : les dépôts qui attendent une relecture, puis les propositions déjà visibles ou masquées.
   function vueModeration(c) {
-    var h = '<section class="fr-mt-6w"><h2 class="fr-h5">Modération des dépôts</h2>';
-    var existe = DEMO ? (data.Propositions_publiques || []).length > 0 : tableExiste(TABLE_DEPOTS);
-    if (!existe) {
-      if (DEMO) return '';
-      return h + '<p class="fr-text--sm">Les propositions envoyées par un formulaire public arriveront ici, relues avant d\'être publiées. Ce formulaire se crée en un clic dans Réglages › Votes et dépôts (« Dépôt de propositions sans compte Grist »).</p></section>';
+    var h = '<section class="fr-mt-6w"><h2 class="fr-h5">Propositions : modérer et masquer</h2>';
+    var depots = DEMO ? (data.Propositions_publiques || []).length > 0 : tableExiste(TABLE_DEPOTS);
+    var att = depots ? aModerer(c.id) : [], props = propositionsDe(c.id, true), masquable = DEMO || !!colonne('Propositions', 'Masquee');
+    if (depots) h += '<p class="fr-text--sm">Une proposition envoyée par le formulaire public attend ici : les participants ne la voient pas tant que vous ne l\'avez pas rendue visible. Les dépôts faits dans ce widget sont visibles tout de suite.</p>';
+    else if (!DEMO) h += '<p class="fr-text--sm">Les propositions envoyées par un formulaire public arriveront ici, relues avant d\'être publiées. Ce formulaire se crée en un clic dans Réglages › Votes et dépôts (« Dépôt de propositions sans compte Grist »).</p>';
+    if (masquable && props.length) h += '<p class="fr-text--sm">Une proposition masquée disparaît des pages, avec ses votes. Rien n\'est supprimé : vous pouvez l\'afficher de nouveau.</p>';
+    if (depots) h += '<p><strong>' + (att.length ? pluriel(att.length, 'proposition') + ' à modérer' : 'Aucune proposition à modérer.') + '</strong></p>';
+    function ligne(etatBadge, titre, detail, boutons) {
+      return '<li class="gd-moderer__ligne"><div>' + titre + detail + '</div><p class="gd-moderer__etat">' + etatBadge + '</p><ul class="gd-moderer__gestes">' + boutons + '</ul></li>';
     }
-    var att = aModerer(c.id);
-    h += '<p class="fr-text--sm">Une proposition envoyée par le formulaire public attend ici : les participants ne la voient pas tant que vous ne l\'avez pas rendue visible. Les dépôts faits dans ce widget sont visibles tout de suite.</p>';
-    if (!att.length) return h + '<p>Aucune proposition à modérer.</p></section>';
-    return h + '<p><strong>' + pluriel(att.length, 'proposition') + ' à modérer</strong></p><ul class="gd-moderer">' + att.map(function (d) {
-      return '<li class="gd-moderer__ligne"><div><strong>' + esc(d.Titre || 'Sans titre') + '</strong>' + (d.Auteur ? ' <span class="gd-meta">· ' + esc(d.Auteur) + '</span>' : '') +
-        (d.Description ? '<p class="fr-text--sm fr-mb-0">' + esc(String(d.Description).slice(0, 240)) + (String(d.Description).length > 240 ? '…' : '') + '</p>' : '') + '</div>' +
-        '<ul class="fr-btns-group fr-btns-group--inline fr-btns-group--sm"><li><button type="button" class="fr-btn fr-btn--sm" data-valider="' + d.id + '">Rendre visible<span class="fr-sr-only"> : ' + esc(d.Titre || '') + '</span></button></li>' +
-        '<li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary" data-rejeter="' + d.id + '">Écarter<span class="fr-sr-only"> : ' + esc(d.Titre || '') + '</span></button></li></ul></li>';
-    }).join('') + '</ul></section>';
+    var l = att.map(function (d) {
+      var t = '<span class="fr-sr-only"> : ' + esc(d.Titre || '') + '</span>';
+      return ligne(badge('À modérer', 'warning'), '<strong>' + esc(d.Titre || 'Sans titre') + '</strong>' + (d.Auteur ? ' <span class="gd-meta">· ' + esc(d.Auteur) + '</span>' : ''),
+        d.Description ? '<p class="fr-text--sm fr-mb-0">' + esc(String(d.Description).slice(0, 240)) + (String(d.Description).length > 240 ? '…' : '') + '</p>' : '',
+        '<li><button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-valider="' + d.id + '">Rendre visible' + t + '</button></li><li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary" data-rejeter="' + d.id + '">Écarter' + t + '</button></li>');
+    }).concat(masquable ? props.map(function (p) {
+      var t = '<span class="fr-sr-only"> : ' + esc(p.Titre || '') + '</span>';
+      return ligne(masquee(p) ? badge('Masquée') : badge('Visible', 'success'), esc(p.Titre || 'Sans titre'), '',
+        '<li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary" id="masquer-' + p.id + '" data-masquer="' + p.id + '" data-valeur="' + (masquee(p) ? 'non' : 'oui') + '">' + (masquee(p) ? 'Afficher' : 'Masquer') + t + '</button></li>');
+    }) : []);
+    return h + (l.length ? '<ul class="gd-moderer">' + l.join('') + '</ul>' : '') + '</section>';
   }
   // Visibilité sur la page publique. Filtre d'affichage seulement.
   function vuePublication(c) {
@@ -1035,7 +1051,7 @@
           '<ul class="fr-btns-group fr-btns-group--inline-sm fr-mt-2w"><li><button type="button" class="fr-btn fr-btn--sm" data-confirmer-suppression="' + c.id + '">Supprimer définitivement</button></li>' +
           '<li><button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-action="annuler-suppression">Annuler</button></li></ul></div>' :
         '<button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary fr-icon-delete-line fr-btn--icon-left" data-demander-suppression="' + c.id + '">Supprimer cette consultation</button>';
-      h += '<p class="fr-text--sm fr-mt-2w">Pour masquer une proposition sans la supprimer (doublon, hors sujet), cochez sa case « Masquee » dans la table Propositions.</p></section>';
+      h += '</section>';
     }
     return h;
   }
@@ -2214,11 +2230,10 @@
     if (el.hasAttribute('data-soutenir') && c) { voter(c, num(el.getAttribute('data-soutenir')), 'soutien'); return; }
     if (el.hasAttribute('data-choisir') && c) { voter(c, num(el.getAttribute('data-choisir')), 'choix'); return; }
     if (el.hasAttribute('data-points') && c) { voter(c, num(el.getAttribute('data-points')), 'points', num(el.getAttribute('data-sens'))); return; }
-    if (el.hasAttribute('data-copier')) {
-      var texte = texteResultats(consultation(num(el.getAttribute('data-copier'))));
-      (navigator.clipboard ? navigator.clipboard.writeText(texte) : Promise.reject()).then(function () {
-        etat.alerte = { type: 'success', texte: 'Résultat copié : collez-le dans un courriel ou un document.' }; rendre();
-      }).catch(function () { etat.alerte = { type: 'error', texte: 'Copie impossible depuis ce navigateur. Utilisez « Imprimer ou enregistrer en PDF ».' }; rendre(); });
+    if (el.hasAttribute('data-masquer')) {
+      var cache = el.getAttribute('data-valeur') === 'oui', idm = el.id;
+      executer([['UpdateRecord', 'Propositions', num(el.getAttribute('data-masquer')), { Masquee: cache }]], cache ? 'Proposition masquée : elle n\'apparaît plus sur les pages.' : 'Proposition de nouveau visible.')
+        .then(function () { var r = document.getElementById(idm); if (r) r.focus({ preventScroll: true }); });
       return;
     }
     if (el.hasAttribute('data-valider')) {
