@@ -2118,6 +2118,8 @@
   var FACULTATIVES = ['Consultations.Publique'];
   function colonnesManquantes() {
     if (DEMO || PUBLIC || !meta.tables.length) return [];
+    // Colonnes que la personne n'a pas le droit de lire : Grist en masque le nom, on ne peut pas dire ce qui manque.
+    if ((meta.colonnes || []).some(function (c) { return !c.colId; })) return [];
     var sch = schema(), absentes = tablesManquantes(), r = [];
     TABLES.forEach(function (t) {
       if (absentes.indexOf(t) >= 0) return;

@@ -17,8 +17,9 @@ for cas, attendu in [(('Dépôt et vote', None, 'À la clôture'), True), (('Vot
                      (('Close', None, 'À la clôture'), False), (('Dépôt et vote', None, 'Toujours'), False), (('Dépôt et vote', None, ''), False)]:
     verifier(f'formule {cas[0]}, échéance {cas[1]}, {cas[2] or "non réglé"} : {attendu}', espace['masques'](*cas) is attendu)
 # 2. Mise à jour d'un document déjà équipé : colonnes et règles ajoutées, règles existantes gardées une seule fois.
-ACL = {'_grist_ACLResources': {'colonnes': {'tableId': {'type': 'Text'}, 'colIds': {'type': 'Text'}}, 'lignes': []},
-       '_grist_ACLRules': {'colonnes': {c: {'type': 'Any'} for c in ['resource', 'aclFormula', 'permissionsText', 'rulePos', 'memo', 'userAttributes']}, 'lignes': []}}
+# Comme dans tout document Grist, une règle par défaut existe (table vide = personne non propriétaire).
+ACL = {'_grist_ACLResources': {'colonnes': {'tableId': {'type': 'Text'}, 'colIds': {'type': 'Text'}}, 'lignes': [{'id': 1, 'tableId': '', 'colIds': ''}]},
+       '_grist_ACLRules': {'colonnes': {c: {'type': 'Any'} for c in ['resource', 'aclFormula', 'permissionsText', 'rulePos', 'memo', 'userAttributes']}, 'lignes': [{'id': 1, 'resource': 1, 'aclFormula': '', 'permissionsText': '', 'memo': ''}]}}
 def ouvrir(b, mock, erreurs):
     pg = b.new_page(viewport={'width': 1280, 'height': 900}); pg.on('pageerror', lambda e: erreurs.append(str(e)))
     js = open(os.path.join(ICI, 'grist-mock.js')).read()
