@@ -16,7 +16,6 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 .gd-requis { color: var(--text-mention-grey); font-weight: 400; font-size: .75rem; }
 .gd-alerte { margin-bottom: 1rem; }
 .gd-description { max-width: 52rem; margin-bottom: 1.5rem; }
-.gd-onglets { margin-bottom: 1.5rem; border-bottom: 1px solid var(--border-default-grey); }
 .gd-bandeau { margin-bottom: 1.5rem; }
 .gd-bandeau .fr-callout__text { font-size: 1rem; }
 .gd-reste { margin: .5rem 0 0; }
@@ -98,13 +97,13 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 
 .gd-pied { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; padding-top: .75rem; padding-bottom: .75rem; border-top: 1px solid var(--border-default-grey); font-size: .875rem; }
 .gd-pied__liens { display: flex; align-items: center; gap: 1rem; }
-.gd-pied__theme { display: flex; align-items: center; gap: .5rem; }
-.gd-pied__theme .fr-label, .gd-pied__theme .fr-select { margin: 0; width: auto; }
 
 @media print {
   .gd-ecran, .gd-onglets, .gd-ariane, #entete, #pied, .gd-pied { display: none !important; }
   #gd-app { padding: 0; }
 }
+.gd-resultats-tete { display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: flex-start; gap: 0 1rem; }
+.gd-resultats-tete .lab-export { order: 2; margin-bottom: 1rem; }
 .gd-boutons { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
 
 /* Coque à onglets (ajout 2026-11-24) */
@@ -118,3 +117,28 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 .gd-moderer { list-style: none; padding: 0; margin: 0 0 1rem; }
 .gd-moderer__ligne { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; justify-content: space-between; padding: .75rem 0; border-bottom: 1px solid var(--border-default-grey, #ddd); }
 .gd-moderer__ligne > div { flex: 1 1 18rem; }
+.gd-moderer__etat { flex: 0 0 6.5rem; margin: 0; }
+.gd-moderer__gestes { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; flex: 0 0 14rem; list-style: none; margin: 0; padding: 0; }
+.gd-moderer__gestes > li { padding: 0; }
+.gd-moderer__gestes .fr-btn { margin: 0; }
+@media (max-width: 48em) { .gd-moderer__gestes { flex: 1 1 auto; } }
+
+/* Champs d'une même rangée : libellés, cadres et messages d'erreur sur les mêmes lignes, quelle que soit la longueur
+   des aides. La classe est doublée pour passer devant les marges du DSFR. */
+.gd-grille.gd-grille > * { margin-top: 0; margin-bottom: 1.5rem; }
+@supports (grid-template-rows: subgrid) {
+  .gd-grille { row-gap: 0; align-items: stretch; }
+  .gd-grille > * { grid-row: span 3; }
+  .gd-grille > .fr-input-group, .gd-grille > .fr-select-group, .gd-grille > .fr-upload-group { display: grid; grid-template-rows: subgrid; row-gap: 0; }
+  .gd-grille > .fr-input-group > .fr-label, .gd-grille > .fr-select-group > .fr-label, .gd-grille > .fr-upload-group > .fr-label { align-self: end; }
+}
+.gd-grille.gd-grille { margin-bottom: 0; }
+.gd-grille.gd-grille:last-child { margin-bottom: -1.5rem; }
+
+/* « Gérer » : ce qui est prêt et ce qui reste à faire avant d'inviter. */
+.gd-controle { border: 1px solid var(--border-default-grey); padding: 1rem 1.25rem; margin-bottom: 2rem; }
+.gd-controle h2 { margin-bottom: .5rem; }
+.gd-controle ul { list-style: none; margin: 0; padding: 0; }
+.gd-controle li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: .25rem .75rem; align-items: center; padding: .375rem 0; font-size: .875rem; }
+.gd-controle .fr-badge { justify-self: start; }
+@media (max-width: 36em) { .gd-controle li { grid-template-columns: 1fr; padding: .625rem 0; } .gd-controle .fr-link { justify-self: start; } }

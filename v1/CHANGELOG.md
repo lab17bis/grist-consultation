@@ -3,6 +3,28 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-23
+
+- Les personnes qui ne sont pas propriétaires ne voient plus d'avertissement à tort (document à mettre à jour, colonnes manquantes, règles à installer) : Grist leur masque ces informations, le widget ne peut pas conclure.
+- Tableau plus large que l'écran : il défile aussi au clavier dans Safari.
+- « Gérer » s'ouvre sur une liste de contrôle : ce qui est prêt et ce qui manque avant d'inviter les participants.
+- Un champ obligatoire vide ou mal rempli est signalé sous le champ, et le curseur s'y place.
+- Clavier et lecteurs d'écran : à chaque changement d'écran, le titre reçoit le focus ; il est repris dans le titre de l'onglet du navigateur. Seuls les messages courts sont annoncés, pas la page entière.
+- Thème clair, sombre ou automatique : un seul choix dans le pied de page, commun à tous les widgets.
+- Gérer : une seule liste pour modérer les dépôts, masquer ou afficher une proposition.
+- Bouton « Exporter », le même dans tous les widgets : tableau (CSV), image, impression ou PDF, copie. Les fichiers sont fabriqués dans le navigateur, avec les filtres en cours.
+- Pied de page : liens obligatoires (mentions légales, données personnelles, cookies) et déclaration d'accessibilité à renseigner dans « En-tête et pied » ; la déclaration suit le modèle officiel et s'affiche depuis la mention du pied de page. L'onglet Publication signale ce qui manque pour une page publique.
+- Volets dépliants : présentation de l'accordéon du DSFR.
+- Sections d'une consultation : onglets du DSFR, utilisables avec les flèches du clavier.
+- Éditeur : la barre et ses rubriques suivent le DSFR (navigation principale, puis onglets posés sur le panneau) ; « Enregistrer » est centré dans sa ligne ; sur un écran étroit, la navigation passe dessous et défile.
+- Démonstration : le nombre de participants correspond aux votes.
+- « Copier le résultat » : icône du DSFR à la place d'un carré plein.
+- Champs d'une même rangée alignés, quelle que soit la longueur des libellés et des aides.
+- Résultats retenus jusqu'à la clôture : quand *Résultats visibles* n'est pas « Toujours », Grist n'envoie plus les votes aux lecteurs ni à la page publique avant la clôture. Jusqu'ici, ils étaient seulement cachés à l'écran. Trois colonnes calculées `Resultats_masques` (`Consultations`, `Votes`, `Votes_publics`) et deux règles d'accès, ajoutées par *Mettre à jour le contrôle du vote*. Les éditeurs du document gardent la lecture des votes.
+- Page publique : le nombre de participants est caché avec les résultats.
+- Première installation du vote : la règle qui cache l'adresse des votants, les codes et les courriels aux visiteurs sans compte est posée tout de suite. Elle ne l'était qu'au passage suivant par *Réglages › Données* ou à la mise à jour du contrôle.
+- Règles d'accès de l'outil : une règle ajoutée par une nouvelle version est posée même si les précédentes sont déjà en place.
+
 ## 2026-12-22 (corrections issues de l'audit)
 - Liste des codes de vote (CSV) : un destinataire qui commence par `=`, `+`, `-` ou `@` n'est plus lu comme une formule par un tableur.
 - Formulaire de vote créé par l'outil : une mention indique que les personnes qui gèrent la consultation peuvent relier un vote à un code ou à une adresse. Les formulaires déjà créés ne changent pas.
