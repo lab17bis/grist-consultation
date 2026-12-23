@@ -4,6 +4,9 @@ Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans ret
 
 
 ## En essai (adresse sans numéro, pas encore dans v1)
+- Démonstration : le nombre de participants correspond aux votes.
+- « Copier le résultat » : icône du DSFR à la place d'un carré plein.
+- Champs d'une même rangée alignés, quelle que soit la longueur des libellés et des aides.
 - Résultats retenus jusqu'à la clôture : quand *Résultats visibles* n'est pas « Toujours », Grist n'envoie plus les votes aux lecteurs ni à la page publique avant la clôture. Jusqu'ici, ils étaient seulement cachés à l'écran. Trois colonnes calculées `Resultats_masques` (`Consultations`, `Votes`, `Votes_publics`) et deux règles d'accès, ajoutées par *Mettre à jour le contrôle du vote*. Les éditeurs du document gardent la lecture des votes.
 - Page publique : le nombre de participants est caché avec les résultats.
 - Première installation du vote : la règle qui cache l'adresse des votants, les codes et les courriels aux visiteurs sans compte est posée tout de suite. Elle ne l'était qu'au passage suivant par *Réglages › Données* ou à la mise à jour du contrôle.

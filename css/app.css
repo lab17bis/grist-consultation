@@ -118,3 +118,15 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 .gd-moderer { list-style: none; padding: 0; margin: 0 0 1rem; }
 .gd-moderer__ligne { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; justify-content: space-between; padding: .75rem 0; border-bottom: 1px solid var(--border-default-grey, #ddd); }
 .gd-moderer__ligne > div { flex: 1 1 18rem; }
+
+/* Champs d'une même rangée : libellés, cadres et messages d'erreur sur les mêmes lignes, quelle que soit la longueur
+   des aides. La classe est doublée pour passer devant les marges du DSFR. */
+.gd-grille.gd-grille > * { margin-top: 0; margin-bottom: 1.5rem; }
+@supports (grid-template-rows: subgrid) {
+  .gd-grille { row-gap: 0; align-items: stretch; }
+  .gd-grille > * { grid-row: span 3; }
+  .gd-grille > .fr-input-group, .gd-grille > .fr-select-group, .gd-grille > .fr-upload-group { display: grid; grid-template-rows: subgrid; row-gap: 0; }
+  .gd-grille > .fr-input-group > .fr-label, .gd-grille > .fr-select-group > .fr-label, .gd-grille > .fr-upload-group > .fr-label { align-self: end; }
+}
+.gd-grille.gd-grille { margin-bottom: 0; }
+.gd-grille.gd-grille:last-child { margin-bottom: -1.5rem; }

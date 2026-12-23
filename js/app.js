@@ -156,6 +156,7 @@
         });
       });
       data.Propositions_publiques = (json.Propositions_publiques || []).map(function (l) { var c = Object.assign({}, l); if (typeof c.Envoye_le === 'string') { var m = c.Envoye_le.match(/^J([+-]\d+)$/); c.Envoye_le = m ? auj + 86400 * (+m[1]) : saisieVersDate(c.Envoye_le); } return c; });
+      normaliserVotes();
       moi = { email: 'vous@exemple.fr', nom: 'Vous (démonstration)' };
     });
   }
@@ -420,7 +421,7 @@
       if (a[0] === 'AddRecord') {
         var id = data[t].reduce(function (m, l) { return Math.max(m, l.id); }, 0) + 1;
         var l = Object.assign({ id: id }, a[3]);
-        if (t === 'Votes') { l.Votant = moi.email; l.Vote_le = Date.now() / 1000; }
+        if (t === 'Votes') { l.Votant = moi.email; l.Cle = moi.email; l.Vote_le = Date.now() / 1000; }
         if (t === 'Propositions') { l.Deposee_par = moi.nom; l.Deposee_le = Date.now() / 1000; }
         data[t].push(l); ret.push(id);
       } else if (a[0] === 'UpdateRecord') {
@@ -896,7 +897,7 @@
           (c.Mode === 'Notation' && r.details.length > 1 ? ' · ' + r.details.map(function (d) { return esc(d.nom) + ' ' + (d.moyenne === null ? '–' : arrondi(d.moyenne, 1).toLocaleString('fr-FR')); }).join(', ') : '') + '</p></div></li>';
       }).join('') + '</ol>' +
       '<div class="gd-boutons gd-ecran"><button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-printer-line fr-btn--icon-left" data-action="imprimer">Imprimer ou enregistrer en PDF</button>' +
-      '<button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-file-copy-line fr-btn--icon-left" data-copier="' + c.id + '">Copier le résultat</button></div>';
+      '<button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-clipboard-line fr-btn--icon-left" data-copier="' + c.id + '">Copier le résultat</button></div>';
     return h + vueSuites(c, res.concat(sansVote), true);
   }
   function texteResultats(c) {
