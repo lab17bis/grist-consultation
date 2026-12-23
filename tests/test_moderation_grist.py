@@ -29,7 +29,7 @@ with sync_playwright() as p:
     verifier('installation : colonne Publique, consultations publiques', 'Publique' in d['Consultations']['colonnes'] and all(c['Publique'] is True for c in d['Consultations']['lignes']))
     verifier('pas de table de dépôt avant le clic', 'Propositions_publiques' not in d)
     # --- Un clic : table, formulaire publié, éditeur, questions
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); f.locator('label', has_text='Votes').first.click()
+    f.locator('.cl-onglets button', has_text='Réglages').click(); f.locator('.cl-sous button', has_text='Votes').click()
     f.get_by_role('button', name='Créer le formulaire de dépôt').click()
     f.get_by_role('button', name='Vérifier et enregistrer').wait_for(); pg.wait_for_timeout(300)
     d, sys = etat(pg)
@@ -102,7 +102,7 @@ with sync_playwright() as p:
     f.locator('.gd-cartes').first.wait_for()
     verifier('colonne facultative absente : aucun bandeau d\'alerte', f.get_by_text('Des colonnes attendues manquent').count() == 0)
     f.locator('.gd-cartes a').first.click(); f.locator('.gd-titre-ligne').wait_for()
-    f.get_by_role('link', name='Gérer', exact=True).click(); f.get_by_role('button', name='Ajouter la colonne').wait_for()
+    f.get_by_role('tab', name='Gérer', exact=True).click(); f.get_by_role('button', name='Ajouter la colonne').wait_for()
     f.get_by_role('button', name='Ajouter la colonne').click(); pg.wait_for_timeout(500)
     d3 = mock(pg)['tables']['Consultations']
     verifier('migration : colonne Publique ajoutée, consultations existantes publiques', 'Publique' in d3['colonnes'] and all(x.get('Publique') is True for x in d3['lignes']))

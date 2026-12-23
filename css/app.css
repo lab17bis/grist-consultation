@@ -16,7 +16,6 @@ body { background: var(--background-default-grey); color: var(--text-default-gre
 .gd-requis { color: var(--text-mention-grey); font-weight: 400; font-size: .75rem; }
 .gd-alerte { margin-bottom: 1rem; }
 .gd-description { max-width: 52rem; margin-bottom: 1.5rem; }
-.gd-onglets { margin-bottom: 1.5rem; border-bottom: 1px solid var(--border-default-grey); }
 .gd-bandeau { margin-bottom: 1.5rem; }
 .gd-bandeau .fr-callout__text { font-size: 1rem; }
 .gd-reste { margin: .5rem 0 0; }

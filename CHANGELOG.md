@@ -4,6 +4,9 @@ Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans ret
 
 
 ## En essai (adresse sans numéro, pas encore dans v1)
+
+- Sections d'une consultation : onglets du DSFR, utilisables avec les flèches du clavier.
+- Éditeur : la barre et ses rubriques suivent le DSFR (navigation principale, puis onglets posés sur le panneau) ; « Enregistrer » est centré dans sa ligne ; sur un écran étroit, la navigation passe dessous et défile.
 - Démonstration : le nombre de participants correspond aux votes.
 - « Copier le résultat » : icône du DSFR à la place d'un carré plein.
 - Champs d'une même rangée alignés, quelle que soit la longueur des libellés et des aides.

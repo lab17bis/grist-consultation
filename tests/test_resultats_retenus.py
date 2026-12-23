@@ -31,7 +31,7 @@ with sync_playwright() as p:
     pg, fr = ouvrir(b, m, err)
     fr.get_by_role('button', name='Créer les tables avec un exemple fictif').click(); fr.locator('.gd-cartes').first.wait_for(); pg.wait_for_timeout(500)
     doc = pg.evaluate('window.MOCK')['tables']; pg.close()
-    def votes(fr): fr.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); fr.locator('label', has_text='Votes').first.click(); fr.locator('#vc-niveau').wait_for()
+    def votes(fr): fr.locator('.cl-onglets button', has_text='Réglages').click(); fr.locator('.cl-sous button', has_text='Votes').click(); fr.locator('#vc-niveau').wait_for()
     def regles(d):
         res = {r['id']: (r['tableId'], r['colIds']) for r in d['_grist_ACLResources']['lignes']}
         return [(res[r['resource']], r.get('permissionsText', ''), r.get('aclFormula', ''), r.get('memo', '')) for r in d['_grist_ACLRules']['lignes'] if r.get('aclFormula')]

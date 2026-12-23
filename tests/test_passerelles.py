@@ -57,8 +57,8 @@ with sync_playwright() as p:
     verifier('projet relié à la proposition', d['Projets']['colonnes'].get('Proposition', {}).get('type') == 'Ref:Propositions' and pr and pr[0].get('Proposition') == props[0]['id'])
     verifier('badge « Projet lancé » à la place du bouton', f.get_by_text('Projet lancé').count() == 1 and f.get_by_role('button', name='Lancer un projet').count() == 0)
     # Colonnes de lien (Réglages › Données).
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click()
-    f.locator('.cl-barre .cl-sous', has_text='Données').get_by_text('Données').click()
+    f.locator('.cl-onglets button', has_text='Réglages').click()
+    f.locator('.cl-sous', has_text='Données').get_by_text('Données').click()
     pg.wait_for_timeout(800)
     bl = f.get_by_role('button', name='Ajouter les colonnes de lien (3)')
     verifier('données : 3 liens proposés', bl.count() == 1)

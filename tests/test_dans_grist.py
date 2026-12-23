@@ -93,7 +93,7 @@ with sync_playwright() as p:
     texte = f.locator('body').inner_text()
     verifier('votes publics : 2 participants (1 compte avec deux votes + 1 code) ; envoi invalide, formule en erreur et Votant écrit par le formulaire ignorés', '2 participants' in texte)
     f.locator('.gd-cartes a').first.click(); f.locator('.cl-barre').first.wait_for(); pg.wait_for_timeout(200)
-    f.get_by_role('link', name='Résultats et suites').first.click() if f.get_by_role('link', name='Résultats et suites').count() else f.get_by_role('button', name='Résultats et suites').first.click()
+    f.get_by_role('tab', name='Résultats et suites').first.click() if f.get_by_role('tab', name='Résultats et suites').count() else f.get_by_role('button', name='Résultats et suites').first.click()
     pg.wait_for_timeout(400)
     verifier('votes publics : le vote par code s\'ajoute au vote fait dans Grist sur la même proposition', '2 soutiens' in f.locator('body').inner_text())
     pg.close()
@@ -109,7 +109,7 @@ with sync_playwright() as p:
     pg, f = ouvrir(b, 8781, dict(m5, tables=doc), erreurs)
     f.locator('.gd-cartes').first.wait_for()
     f.locator('.gd-cartes a').first.click()
-    f.get_by_role('link', name='Déposer').first.click() if f.get_by_role('link', name='Déposer').count() else f.get_by_role('button', name='Déposer').first.click()
+    f.get_by_role('tab', name='Déposer').first.click() if f.get_by_role('tab', name='Déposer').count() else f.get_by_role('button', name='Déposer').first.click()
     f.locator('#d-titre').wait_for()
     verifier('champs supplémentaires : le champ dont la colonne existe est proposé, pas celui dont la colonne manque', f.locator('#d-Budget_estime').count() == 1 and f.locator('#d-Colonne_absente').count() == 0)
     f.locator('#d-titre').fill('Idée avec budget'); f.locator('#d-desc').fill('Une description.')
@@ -125,7 +125,7 @@ with sync_playwright() as p:
     # --- Réglages : ajout d'un champ de proposition, colonne créée à l'enregistrement
     pg, f = ouvrir(b, 8781, m5, erreurs)
     f.get_by_role('button', name='Créer les tables avec un exemple fictif').click(); f.locator('.gd-cartes').first.wait_for()
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); f.locator('.cl-sous label', has_text='Propositions').click()
+    f.locator('.cl-onglets button', has_text='Réglages').click(); f.locator('.cl-sous button', has_text='Propositions').click()
     f.locator('#nc-label').wait_for()
     f.locator('#nc-label').fill('Public concerné'); f.locator('#nc-type').select_option('choix')
     f.locator('#nc-choix').fill('Élèves\nFamilles')
@@ -139,7 +139,7 @@ with sync_playwright() as p:
     # --- Niveaux d'identification du vote public : activation, changement de niveau, code commun
     pg, f = ouvrir(b, 8781, m5, erreurs)
     f.get_by_role('button', name='Créer les tables avec un exemple fictif').click(); f.locator('.gd-cartes').first.wait_for()
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); f.locator('label', has_text='Votes').first.click()
+    f.locator('.cl-onglets button', has_text='Réglages').click(); f.locator('.cl-sous button', has_text='Votes').click()
     f.locator('#vc-niveau').select_option('Code individuel'); pg.wait_for_timeout(1500)
     f.locator('#vc-niveau').wait_for()
     d = mock(pg)['tables']
@@ -179,11 +179,11 @@ with sync_playwright() as p:
     verifier('code individuel : générer des codes ne rend pas les réglages « non enregistrés »', 'Non' not in f.locator('.cl-titre .fr-badge').inner_text())
     verifier('code individuel : trois codes créés, sans toucher au code commun', len([x for x in mock(pg)['tables']['Codes_vote']['lignes'] if x.get('Destinataire') != 'Code commun']) == 3)
     # Liens de vote personnels : le lien du formulaire (Publication), avec le code déjà rempli.
-    f.locator('.cl-barre .cl-onglets label', has_text='Publication').click()
+    f.locator('.cl-onglets button', has_text='Publication').click()
     f.get_by_label('Lien du questionnaire de vote (facultatif)').fill('https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?doc=abc&consultation={consultation}')
     f.get_by_label('Lien du questionnaire de vote (facultatif)').press('Tab')
     f.get_by_role('button', name='Enregistrer').first.click(); pg.wait_for_timeout(800)
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); f.locator('label', has_text='Votes').first.click(); pg.wait_for_timeout(500)
+    f.locator('.cl-onglets button', has_text='Réglages').click(); f.locator('.cl-sous button', has_text='Votes').click(); pg.wait_for_timeout(500)
     liens = f.locator('button[data-vc=copier]')
     codes = [x['Code'] for x in mock(pg)['tables']['Codes_vote']['lignes'] if x.get('Destinataire') != 'Code commun']
     l0 = liens.first.get_attribute('data-lien') if liens.count() else ''
@@ -192,7 +192,7 @@ with sync_playwright() as p:
     # Alerte : formulaire Grist publié sur la table Votes
     pg, f = ouvrir(b, 8781, m5, erreurs)
     f.get_by_role('button', name='Créer les tables avec un exemple fictif').click(); f.locator('.gd-cartes').first.wait_for()
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); f.locator('label', has_text='Votes').first.click()
+    f.locator('.cl-onglets button', has_text='Réglages').click(); f.locator('.cl-sous button', has_text='Votes').click()
     f.locator('#vc-niveau').select_option('Code individuel'); pg.wait_for_timeout(1500); f.locator('#vc-niveau').wait_for()
     doc = mock(pg)['tables']; pg.close()
     doc['_grist_ACLResources'] = {'colonnes': {'tableId': {'type': 'Text'}, 'colIds': {'type': 'Text'}}, 'lignes': [{'id': 1, 'tableId': '', 'colIds': ''}]}
@@ -201,9 +201,9 @@ with sync_playwright() as p:
     sections = {'id': [1, 2], 'tableRef': [tref, tref], 'parentKey': ['record', 'form'], 'shareOptions': ['', '{"publish":true,"form":true}']}
     pg, f = ouvrir(b, 8781, dict(m5, tables=doc, sections=sections), erreurs)
     f.locator('.gd-cartes').first.wait_for()
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); f.locator('label', has_text='Votes').first.click(); f.locator('#vc-niveau').wait_for()
+    f.locator('.cl-onglets button', has_text='Réglages').click(); f.locator('.cl-sous button', has_text='Votes').click(); f.locator('#vc-niveau').wait_for()
     verifier('alerte : formulaire publié sur Votes signalé', 'Un formulaire Grist est publié sur la table Votes' in f.locator('body').inner_text())
-    f.locator('label', has_text='Données').first.click(); pg.wait_for_timeout(500)
+    f.locator('.cl-sous button', has_text='Données').click(); pg.wait_for_timeout(500)
     t = f.locator('body').inner_text()
     verifier('données : règles proposées pour Votes_publics, Votants et Votes.Votant (contrôle à jour)', 'Votes_publics.Code, Courriel' in t and 'Votants.Email, Nom' in t and 'Votes.Votant, Code, Courriel' in t)
     pg.close()
@@ -218,7 +218,7 @@ with sync_playwright() as p:
     doc['Codes_vote'] = {'colonnes': {'Consultation': {'type': 'Ref:Consultations'}, 'Destinataire': {'type': 'Text'}, 'Code': {'type': 'Text'}}, 'lignes': []}
     pg, f = ouvrir(b, 8781, dict(m5, tables=doc), erreurs)
     f.locator('.gd-cartes').first.wait_for()
-    f.locator('.cl-barre .cl-onglets label', has_text='Réglages').click(); f.locator('label', has_text='Votes').first.click()
+    f.locator('.cl-onglets button', has_text='Réglages').click(); f.locator('.cl-sous button', has_text='Votes').click()
     f.get_by_role('button', name='Mettre à jour le contrôle du vote').click()
     f.locator('#vc-niveau').wait_for()
     d = mock(pg)['tables']

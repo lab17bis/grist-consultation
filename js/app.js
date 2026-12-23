@@ -666,10 +666,11 @@
 
   // --- Consultation ---------------------------------------------------------
 
-  function enteteConsultation(c, onglet) {
+  function enteteConsultation(c, onglet, contenu) {
     var onglets = [['propositions', 'Propositions'], ['deposer', 'Déposer'], ['resultats', 'Résultats et suites'], ['gerer', 'Gérer']];
     if (!depotOuvert(c) || lectureSeule) onglets = onglets.filter(function (o) { return o[0] !== 'deposer'; });
     if (lectureSeule) onglets = onglets.filter(function (o) { return o[0] !== 'gerer'; });
+    var liens = onglets.map(function (o) { return { libelle: o[1], href: '#/c/' + c.id + '/' + o[0], actif: o[0] === onglet }; });
     var infos = [];
     if (c.Echeance) infos.push((echue(c) ? 'Close le ' : 'Ouverte jusqu\'au ') + dateTexte(c.Echeance));
     infos.push(pluriel(propositionsDe(c.id).length, 'proposition'));
@@ -681,21 +682,13 @@
       '<ul class="fr-badges-group"><li>' + badge(phaseTexte(c), close(c) ? '' : 'success') + '</li><li>' + badge(c.Mode || MODES[0], 'info') + '</li>' +
       (!PUBLIC && !lectureSeule && aModerer(c.id).length ? '<li><a class="fr-badge fr-badge--warning fr-badge--sm" href="#/c/' + c.id + '/gerer">' + aModerer(c.id).length + ' à modérer</a></li>' : '') + '</ul></div>' +
       (c.Description ? '<div class="gd-description">' + texteMultiligne(c.Description) + '</div>' : '') +
-      '<nav class="gd-onglets" aria-label="Sections de la consultation"><ul class="fr-btns-group fr-btns-group--inline-sm fr-btns-group--sm">' +
-      onglets.map(function (o) {
-        var actif = o[0] === onglet;
-        return '<li><a class="fr-btn ' + (actif ? '' : 'fr-btn--secondary') + '" href="#/c/' + c.id + '/' + o[0] + '"' + (actif ? ' aria-current="page"' : '') + '>' + o[1] + '</a></li>';
-      }).join('') + '</ul></nav>' + blocAlerte() + blocLectureSeule();
+      window.NavLab.onglets(liens, { libelle: 'Sections de la consultation', id: 'gd-o', classe: 'gd-onglets' }) + window.NavLab.panneau('gd-o', liens, blocAlerte() + blocLectureSeule() + contenu);
   }
 
   function vueConsultation(id, onglet) {
     var c = consultation(id);
     if (!c) return filAriane([['Consultations', '#/'], ['Introuvable', '']]) + '<p>Cette consultation n\'existe plus.</p>';
-    var h = enteteConsultation(c, onglet);
-    if (onglet === 'deposer') return h + vueDeposer(c);
-    if (onglet === 'resultats') return h + vueResultats(c);
-    if (onglet === 'gerer') return h + vueGerer(c);
-    return h + vuePropositions(c);
+    return enteteConsultation(c, onglet, onglet === 'deposer' ? vueDeposer(c) : onglet === 'resultats' ? vueResultats(c) : onglet === 'gerer' ? vueGerer(c) : vuePropositions(c));
   }
 
   function bandeauVote(c) {
@@ -1565,10 +1558,10 @@
   }
   // Onglet « Votes » : les deux formulaires possibles, chacun avec sa table, puis la façon de voter.
   function ongletVotes() {
-    return '<h2 class="fr-h5">Deux formulaires possibles, chacun avec sa table</h2>' +
+    return '<div class="cl-panneau"><h2 class="fr-h5">Deux formulaires possibles, chacun avec sa table</h2>' +
       '<ul class="fr-text--sm"><li><strong>Dépôt de propositions</strong> : un grist-questionnaire branché sur la table <code>' + TABLE_DEPOTS + '</code>, créé par le bloc « Dépôt de propositions sans compte Grist » plus bas. Il s\'ouvre depuis le bouton « Déposer une proposition » de la page publique ; les dépôts attendent votre relecture dans l\'onglet <em>Gérer</em>.</li>' +
       '<li><strong>Vote</strong> : un grist-questionnaire branché sur la table <code>' + TABLE_PUBLICS + '</code>, créé par le choix ci-dessous. Il s\'ouvre depuis le bouton « Voter » de la page publique, dans la page de consultation.</li></ul>' +
-      '<p class="fr-text--sm">Un formulaire de dépôt ne compte aucun vote ; un formulaire de vote ne dépose aucune proposition.</p>' + blocVoteControle() + blocDepotPublic();
+      '<p class="fr-text--sm">Un formulaire de dépôt ne compte aucun vote ; un formulaire de vote ne dépose aucune proposition.</p>' + blocVoteControle() + blocDepotPublic() + '</div>';
   }
   // Vue d'ensemble : une ligne par consultation, avec la façon dont on y vote (le questionnaire de vote est commun à toutes).
   function vueEnsembleVotes() {
