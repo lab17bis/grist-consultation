@@ -47,6 +47,10 @@
   // Propositions envoyées par le formulaire public : table à part, car un formulaire Grist publié peut écrire toutes les colonnes de sa table.
   // Elles n'entrent dans Propositions que par « Rendre visible » (modération).
   var TABLE_DEPOTS = 'Propositions_publiques';
+  // Arguments pour et points d'attention : table facultative, créée quand on active les arguments d'une consultation.
+  var TABLE_ARGUMENTS = 'Arguments';
+  var ARGUMENTS_MODES = ['Désactivés', 'Relus avant affichage', 'Affichés tout de suite'];
+  var SENS_ARGUMENT = ['Pour', 'Point d\'attention'], ETATS_ARGUMENT = ['À relire', 'Affiché', 'Écarté'];
   var CODE_COMMUN = 'Code commun';   // valeur de Codes_vote.Destinataire pour le code partagé par tout le monde
   // Niveaux d'identification du vote sur la page publique, du plus ouvert au plus strict (colonne Consultations.Identification).
   var NIVEAUX = [
@@ -156,6 +160,7 @@
         });
       });
       data.Propositions_publiques = (json.Propositions_publiques || []).map(function (l) { var c = Object.assign({}, l); if (typeof c.Envoye_le === 'string') { var m = c.Envoye_le.match(/^J([+-]\d+)$/); c.Envoye_le = m ? auj + 86400 * (+m[1]) : saisieVersDate(c.Envoye_le); } return c; });
+      data.Arguments = (json.Arguments || []).map(function (l) { return Object.assign({}, l); });
       normaliserVotes();
       moi = { email: 'vous@exemple.fr', nom: 'Vous (démonstration)' };
     });
@@ -187,6 +192,8 @@
     // Dépôts du formulaire public en attente de modération : jamais lus par la page publique.
     lectures.push(PUBLIC ? Promise.resolve().then(function () { data.Propositions_publiques = []; }) :
       grist.docApi.fetchTable(TABLE_DEPOTS).then(function (c) { data.Propositions_publiques = lignesDepuisColonnes(c); }).catch(function () { data.Propositions_publiques = []; }));
+    // Arguments (facultative) : la page publique ne lit que ceux que la règle d'accès lui donne, et n'affiche que ceux qui sont « Affichés ».
+    lectures.push(grist.docApi.fetchTable(TABLE_ARGUMENTS).then(function (c) { data.Arguments = lignesDepuisColonnes(c); }).catch(function () { data.Arguments = []; }));
     // Projets de grist-projet (table Projets, facultative) : une proposition retenue peut y devenir un projet. Jamais lue par la page publique.
     lectures.push(PUBLIC ? Promise.resolve().then(function () { data.Projets = []; }) :
       grist.docApi.fetchTable('Projets').then(function (c) { data.Projets = lignesDepuisColonnes(c); }).catch(function () { data.Projets = []; }));
@@ -270,7 +277,7 @@
   }
   function indexer() {
     idx = {};
-    TABLES.concat([TABLE_DEPOTS]).forEach(function (t) { idx[t] = {}; (data[t] || []).forEach(function (l) { idx[t][l.id] = l; }); });
+    TABLES.concat([TABLE_DEPOTS, TABLE_ARGUMENTS]).forEach(function (t) { idx[t] = {}; (data[t] || []).forEach(function (l) { idx[t][l.id] = l; }); });
   }
 
   // Identification : la personne ajoute une ligne à Votants, dont les colonnes Email et Nom sont
@@ -327,7 +334,16 @@
   function criteresDe(cid) { return data.Criteres.filter(function (c) { return num(c.Consultation) === cid; }).sort(function (a, b) { return a.id - b.id; }); }
   // Une proposition est soumise au vote sauf si sa case « Sans_vote » est cochée (colonne absente ou vide : soumise).
   function soumise(p) { return !(p && p.Sans_vote); }
-  function votables(cid) { return propositionsDe(cid).filter(soumise); }
+  function votables(cid) { return propositionsDe(cid).filter(function (p) { return soumise(p) && !reunieA(p); }); }
+  // Propositions réunies : une proposition proche est rattachée à une autre (colonne Reunie_avec). Elle reste visible avec son auteur ;
+  // ses votes comptent pour la proposition principale. Un seul niveau : pas de chaîne.
+  function reunieA(p) {
+    var q = p && num(p.Reunie_avec) ? (idx.Propositions || {})[num(p.Reunie_avec)] : null;
+    return q && q.id !== p.id && num(q.Consultation) === num(p.Consultation) && !num(q.Reunie_avec) && !masquee(q) ? q : null;
+  }
+  function reuniesDe(p) { return propositionsDe(num(p.Consultation)).filter(function (x) { return reunieA(x) === p; }); }
+  function themesActifs() { return DEMO || !!(colonne('Propositions', 'Theme') && colonne('Propositions', 'Reunie_avec')); }
+  function themesDe(cid) { var l = []; propositionsDe(cid).forEach(function (p) { var t = String(p.Theme || '').trim(); if (t && l.indexOf(t) < 0) l.push(t); }); return l.sort(function (a, b) { return a.localeCompare(b, 'fr'); }); }
   function votesDe(cid) { return data.Votes.concat(data.VotesPublics || []).filter(function (v) { return num(v.Consultation) === cid && idx.Propositions[num(v.Proposition)]; }); }
   function mesVotes(cid) { return moi ? votesDe(cid).filter(function (v) { return v.Votant === moi.email; }) : []; }
   function monVote(cid, pid, crit) {
@@ -362,7 +378,10 @@
   function resultats(c) {
     var props = votables(c.id), votes = votesDe(c.id), crits = criteresDe(c.id);
     var lignes = props.map(function (p) {
-      var vp = votes.filter(function (v) { return num(v.Proposition) === p.id; });
+      var groupe = {}; groupe[p.id] = 1; reuniesDe(p).forEach(function (x) { groupe[x.id] = 1; });
+      var vp = votes.filter(function (v) { return groupe[num(v.Proposition)]; });
+      // Soutien : une personne qui a soutenu deux propositions réunies compte une fois.
+      if (c.Mode === 'Soutien') { var vus = {}; vp = vp.filter(function (v) { if (!v.Cle) return true; if (vus[v.Cle]) return false; vus[v.Cle] = 1; return true; }); }
       var votants = {}; vp.forEach(function (v) { votants[v.Cle] = 1; });
       var r = { p: p, votants: Object.keys(votants).length, score: 0, details: [] };
       if (c.Mode === 'Notation') {
@@ -397,7 +416,7 @@
 
   function anonymiser(actions) {
     if (!modeDemonstration()) return actions;
-    var fixe = { Votes: { Votant: AUTEUR_DEMO }, Propositions: { Deposee_par: NOM_DEMO } };
+    var fixe = { Arguments: { Auteur: NOM_DEMO, Depose_par: AUTEUR_DEMO }, Votes: { Votant: AUTEUR_DEMO }, Propositions: { Deposee_par: NOM_DEMO } };
     return actions.map(function (a) {
       var f = fixe[a[1]];
       if (!f) return a;
@@ -422,6 +441,7 @@
         var id = data[t].reduce(function (m, l) { return Math.max(m, l.id); }, 0) + 1;
         var l = Object.assign({ id: id }, a[3]);
         if (t === 'Votes') { l.Votant = moi.email; l.Cle = moi.email; l.Vote_le = Date.now() / 1000; }
+        if (t === TABLE_ARGUMENTS) { l.Depose_par = moi.email; l.Depose_le = Date.now() / 1000; }
         if (t === 'Propositions') { l.Deposee_par = moi.nom; l.Deposee_le = Date.now() / 1000; }
         data[t].push(l); ret.push(id);
       } else if (a[0] === 'UpdateRecord') {
@@ -667,9 +687,10 @@
   // --- Consultation ---------------------------------------------------------
 
   function enteteConsultation(c, onglet, contenu) {
-    var onglets = [['propositions', 'Propositions'], ['deposer', 'Déposer'], ['resultats', 'Résultats et suites'], ['gerer', 'Gérer']];
+    var onglets = [['propositions', 'Propositions'], ['themes', 'Thèmes'], ['deposer', 'Déposer'], ['resultats', 'Résultats et suites'], ['gerer', 'Gérer']];
     if (!depotOuvert(c) || lectureSeule) onglets = onglets.filter(function (o) { return o[0] !== 'deposer'; });
     if (lectureSeule) onglets = onglets.filter(function (o) { return o[0] !== 'gerer'; });
+    if (lectureSeule ? !themesDe(c.id).length : !propositionsDe(c.id).length) onglets = onglets.filter(function (o) { return o[0] !== 'themes'; });
     var liens = onglets.map(function (o) { return { libelle: o[1], href: '#/c/' + c.id + '/' + o[0], actif: o[0] === onglet }; });
     var infos = [];
     if (c.Echeance) infos.push((echue(c) ? 'Close le ' : 'Ouverte jusqu\'au ') + dateTexte(c.Echeance));
@@ -680,7 +701,7 @@
       (c.Question ? '<p class="fr-text--lead gd-question">' + esc(c.Question) + '</p>' : '') +
       '<p class="gd-meta">' + esc(infos.join(' · ')) + '</p></div>' +
       '<ul class="fr-badges-group"><li>' + badge(phaseTexte(c), close(c) ? '' : 'success') + '</li><li>' + badge(c.Mode || MODES[0], 'info') + '</li>' +
-      (!PUBLIC && !lectureSeule && aModerer(c.id).length ? '<li><a class="fr-badge fr-badge--warning fr-badge--sm" href="#/c/' + c.id + '/gerer">' + aModerer(c.id).length + ' à modérer</a></li>' : '') + '</ul></div>' +
+      (!PUBLIC && !lectureSeule && aModerer(c.id).length ? '<li><a class="fr-badge fr-badge--warning fr-badge--sm" href="#/c/' + c.id + '/gerer">' + aModerer(c.id).length + ' à modérer</a></li>' : '') + (!PUBLIC && !lectureSeule && argumentsARelire(c.id).length ? '<li><a class="fr-badge fr-badge--warning fr-badge--sm" href="#/c/' + c.id + '/gerer">' + pluriel(argumentsARelire(c.id).length, 'argument') + ' à relire</a></li>' : '') + '</ul></div>' +
       (c.Description ? '<div class="gd-description">' + texteMultiligne(c.Description) + '</div>' : '') +
       window.NavLab.onglets(liens, { libelle: 'Sections de la consultation', id: 'gd-o', classe: 'gd-onglets' }) + window.NavLab.panneau('gd-o', liens, blocAlerte() + blocLectureSeule() + contenu);
   }
@@ -688,7 +709,7 @@
   function vueConsultation(id, onglet) {
     var c = consultation(id);
     if (!c) return filAriane([['Consultations', '#/'], ['Introuvable', '']]) + '<p>Cette consultation n\'existe plus.</p>';
-    return enteteConsultation(c, onglet, onglet === 'deposer' ? vueDeposer(c) : onglet === 'resultats' ? vueResultats(c) : onglet === 'gerer' ? vueGerer(c) : vuePropositions(c));
+    return enteteConsultation(c, onglet, onglet === 'deposer' ? vueDeposer(c) : onglet === 'themes' ? vueThemes(c) : onglet === 'resultats' ? vueResultats(c) : onglet === 'gerer' ? vueGerer(c) : vuePropositions(c));
   }
 
   function bandeauVote(c) {
@@ -719,6 +740,8 @@
   function controleVote(c, p, r, complet) {
     if (!voteOuvert(c) || lectureSeule || !moi || !soumise(p)) return '';
     var v = monVote(c.id, p.id);
+    // Réunie avec une autre : on vote sur la principale ; un vote déjà donné ici reste visible et peut être retiré.
+    if (reunieA(p) && !v) return '';
     if (c.Mode === 'Soutien') {
       return '<button type="button" class="fr-btn fr-btn--sm ' + (v ? 'fr-icon-heart-fill' : 'fr-btn--secondary fr-icon-heart-line') + ' fr-btn--icon-left" aria-pressed="' + (!!v) + '" data-soutenir="' + p.id + '">' +
         (v ? 'Soutenue' : 'Soutenir') + '<span class="fr-sr-only"> : ' + esc(p.Titre) + '</span></button>';
@@ -758,10 +781,10 @@
     var extrait = String(p.Description || '');
     if (extrait.length > 180) extrait = extrait.slice(0, 177).replace(/\s+\S*$/, '') + '…';
     return '<article class="gd-prop">' + blocImage(p, 'gd-prop__image') +
-      '<div class="gd-prop__corps"><ul class="fr-badges-group gd-prop__badges"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (masquee(p) ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) && voteOuvert(c) && !masquee(p) ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
+      '<div class="gd-prop__corps"><ul class="fr-badges-group gd-prop__badges"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (masquee(p) ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) && voteOuvert(c) && !masquee(p) ? '<li>' + badge('Sans vote') + '</li>' : '') + (reunieA(p) ? '<li>' + badge('Réunie', 'beige-gris-galet') + '</li>' : '') + '</ul>' +
       '<h2 class="fr-h6 gd-prop__titre"><a href="#/c/' + c.id + '/p/' + p.id + '">' + esc(p.Titre || 'Sans titre') + '</a></h2>' +
       (auteur ? '<p class="gd-meta">' + esc(auteur) + '</p>' : '') +
-      (extrait ? '<p class="fr-text--sm gd-prop__extrait">' + esc(extrait) + '</p>' : '') + '</div>' +
+      (extrait ? '<p class="fr-text--sm gd-prop__extrait">' + esc(extrait) + '</p>' : '') + phraseReunion(c, p) + '</div>' +
       '<div class="gd-prop__pied">' + (masquee(p) ? '' : controleVote(c, p, r) + lienVoteCarte(c, p)) + (r ? '<span class="gd-score">' + esc(scoreTexte(c, r)) + '</span>' : '') + '</div></article>';
   }
 
@@ -776,6 +799,7 @@
     var liste = props.filter(function (p) {
       if (f.type && (p.Type || L.types[0]) !== f.type) return false;
       if (f.statut && (p.Statut || L.statuts[0]) !== f.statut) return false;
+      if (f.theme && (f.theme === '-' ? String(p.Theme || '').trim() : String(p.Theme || '').trim() !== f.theme)) return false;
       if (f.vote === 'oui' && !soumise(p)) return false;
       if (f.vote === 'non' && soumise(p)) return false;
       if (f.mes && !monVote(c.id, p.id)) return false;
@@ -798,6 +822,7 @@
       '<div class="gd-filtres">' +
       '<div class="fr-input-group"><label class="fr-label" for="f-q">Rechercher</label><input class="fr-input" type="search" id="f-q" value="' + esc(f.q || '') + '" data-filtre="q" data-c="' + c.id + '"></div>' +
       (types.length > 1 ? select('f-type', 'Type', f.type || '', types, { vide: 'Tous les types', attrs: 'data-filtre="type" data-c="' + c.id + '"' }) : '') +
+      (themesDe(c.id).length ? '<div class="fr-select-group"><label class="fr-label" for="f-theme">Thème</label><select class="fr-select" id="f-theme" data-filtre="theme" data-c="' + c.id + '"><option value="">Tous les thèmes</option>' + themesDe(c.id).map(function (t) { return '<option' + (t === f.theme ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '<option value="-"' + (f.theme === '-' ? ' selected' : '') + '>Sans thème</option></select></div>' : '') +
       select('f-statut', 'Suite donnée', f.statut || '', L.statuts, { vide: 'Toutes', attrs: 'data-filtre="statut" data-c="' + c.id + '"' }) +
       (props.some(function (p) { return !soumise(p) && !masquee(p); }) ? '<div class="fr-select-group"><label class="fr-label" for="f-vote">Vote</label><select class="fr-select" id="f-vote" data-filtre="vote" data-c="' + c.id + '">' +
         [['', 'Toutes'], ['oui', 'Soumises au vote'], ['non', 'Sans vote']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === (f.vote || '') ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' : '') +
@@ -822,6 +847,7 @@
     var infos = [];
     if (p.Auteur || p.Deposee_par) infos.push(['Proposée par', p.Auteur || p.Deposee_par]);
     if (p.Structure) infos.push(['Structure', p.Structure]);
+    if (String(p.Theme || '').trim()) infos.push(['Thème', p.Theme]);
     champsPerso().forEach(function (c) { var v = valeurPerso(c, p); if (v) infos.push([c.label, v]); });
     if (p.Deposee_le) infos.push(['Déposée le', new Date(p.Deposee_le * 1000).toLocaleDateString('fr-FR')]);
     var lien = adresse(p.Lien);
@@ -830,18 +856,189 @@
       '<ul class="fr-badges-group"><li>' + badgeType(p.Type || L.types[0]) + '</li>' + (badgeStatut(p.Statut) ? '<li>' + badgeStatut(p.Statut) + '</li>' : '') + (masquee(p) ? '<li>' + badge('Masquée', 'warning') + '</li>' : '') + (!soumise(p) ? '<li>' + badge('Sans vote') + '</li>' : '') + '</ul>' +
       '<h1 class="fr-h3">' + esc(p.Titre || 'Sans titre') + '</h1>' + blocImage(p, 'gd-fiche__image') +
       (p.Description ? '<div class="gd-texte">' + texteMultiligne(p.Description) + '</div>' : '') +
-      (lien ? '<p><a class="fr-link fr-icon-external-link-line fr-link--icon-right" href="' + esc(lien) + '" target="_blank" rel="noopener" title="' + esc(p.Lien) + ' - nouvelle fenêtre">En savoir plus</a></p>' : '') +
-      (p.Suite ? '<div class="fr-callout gd-suite"><h2 class="fr-callout__title fr-h6">Suite donnée</h2><p class="fr-callout__text">' + texteMultiligne(p.Suite) + '</p></div>' : '') +
+      (lien ? '<p><a class="fr-link fr-icon-external-link-line fr-link--icon-right" href="' + esc(lien) + '" target="_blank" rel="noopener" title="' + esc(p.Lien) + ' - nouvelle fenêtre">En savoir plus</a></p>' : '') + phraseReunion(c, p, true) +
+      (p.Suite ? '<div class="fr-callout gd-suite"><h2 class="fr-callout__title fr-h6">Suite donnée</h2><p class="fr-callout__text">' + texteMultiligne(p.Suite) + '</p></div>' : '') + blocArguments(c, p) +
       '</div><aside class="gd-fiche__cote">' +
       (infos.length ? '<dl class="gd-infos">' + infos.map(function (i) { return '<dt>' + esc(i[0]) + '</dt><dd>' + esc(i[1]) + '</dd>'; }).join('') + '</dl>' : '') +
       (PUBLIC ? appelVote(c, p) : '') +
       (masquee(p) ? '<p class="fr-text--sm gd-meta">Cette proposition est masquée : les participants ne la voient pas et elle ne reçoit aucun vote.</p>' : '') +
       (voteOuvert(c) && !soumise(p) && !masquee(p) ? '<p class="fr-text--sm gd-meta">Cette proposition n\'est pas soumise au vote.</p>' : '') +
-      (voteOuvert(c) && !lectureSeule && soumise(p) && !masquee(p) ? '<h2 class="fr-h6">Votre vote</h2><p class="fr-text--sm">' + esc(AIDE_MODE[c.Mode] || AIDE_MODE.Soutien) + '</p>' + controleVote(c, p, r, true) : '') +
+      (voteOuvert(c) && !lectureSeule && soumise(p) && !masquee(p) && (!reunieA(p) || monVote(c.id, p.id)) ? '<h2 class="fr-h6">Votre vote</h2><p class="fr-text--sm">' + esc(AIDE_MODE[c.Mode] || AIDE_MODE.Soutien) + '</p>' + controleVote(c, p, r, true) : '') +
       (r ? '<h2 class="fr-h6 fr-mt-3w">Résultat</h2><p><strong>' + esc(scoreTexte(c, r)) + '</strong>' + (rangN ? ' · ' + rangN + '<sup>e</sup> sur ' + res.length : '') + '<br><span class="gd-meta">' + pluriel(r.votants, 'participant') + '</span></p>' +
         (r.details.length > 1 ? '<ul class="gd-criteres">' + r.details.map(function (d) { return '<li>' + esc(d.nom) + ' : ' + (d.moyenne === null ? '–' : arrondi(d.moyenne, 1).toLocaleString('fr-FR')) + '</li>'; }).join('') + '</ul>' : '') : '') +
       '</aside></div><p class="fr-mt-4w"><a class="fr-link fr-icon-arrow-left-line fr-link--icon-left" href="#/c/' + c.id + '">Retour aux propositions</a></p>';
     return h;
+  }
+
+  function phraseReunion(c, p, fiche) {
+    var q = reunieA(p), l = reuniesDe(p), lien = function (x) { return '<a href="#/c/' + c.id + '/p/' + x.id + '">' + esc(x.Titre || 'Sans titre') + '</a>'; };
+    var par = function (x) { var a = x.Auteur || x.Deposee_par; return a ? ' <span class="gd-meta">· ' + esc(a) + '</span>' : ''; };
+    if (q) return '<p class="fr-text--sm gd-reunion">Réunie avec ' + lien(q) + (voteOuvert(c) && soumise(q) ? ' : le vote se fait sur cette proposition.' : '.') + '</p>';
+    if (!l.length) return '';
+    if (!fiche) return '<p class="fr-text--sm gd-reunion">Réunit ' + pluriel(l.length, 'proposition proche', 'propositions proches') + '.</p>';
+    return '<div class="gd-reunion"><p class="fr-text--sm fr-mb-1v"><strong>' + (l.length > 1 ? 'Réunit aussi ces propositions, dont les votes comptent ici' : 'Réunit aussi cette proposition, dont les votes comptent ici') + '</strong></p><ul class="fr-text--sm">' + l.map(function (x) { return '<li>' + lien(x) + par(x) + '</li>'; }).join('') + '</ul></div>';
+  }
+
+  // --- Thèmes : ranger les propositions en colonnes et réunir celles qui se ressemblent ---
+
+  function vueThemes(c) {
+    if (!themesActifs()) {
+      if (lectureSeule) return '';
+      return '<div class="fr-callout"><h2 class="fr-callout__title fr-h5">Ranger les propositions par thème</h2><p class="fr-callout__text">Après la collecte, rangez les propositions en colonnes et réunissez celles qui se ressemblent. Pour cela, le widget ajoute deux colonnes à la table <code>Propositions</code> : <code>Theme</code> et <code>Reunie_avec</code>. Rien d\'autre ne change.</p>' +
+        '<button type="button" class="fr-btn" data-action="activer-themes">Ajouter les deux colonnes</button></div><p class="fr-text--sm fr-mt-2w">À faire par un propriétaire du document.</p>';
+    }
+    var res = {}, voir = resultatsVisibles(c); if (voir) resultats(c).forEach(function (r) { res[r.p.id] = r; });
+    var toutes = propositionsDe(c.id), tetes = toutes.filter(function (p) { return !reunieA(p); });
+    var crees = (etat.themes && etat.themes[c.id]) || [], themes = themesDe(c.id); crees.forEach(function (t) { if (themes.indexOf(t) < 0) themes.push(t); });
+    var sans = tetes.filter(function (p) { return !String(p.Theme || '').trim(); }), ecrit = !lectureSeule;
+    function trie(l) { return l.slice().sort(function (a, b) { return ((res[b.id] || {}).score || 0) - ((res[a.id] || {}).score || 0) || a.id - b.id; }); }
+    function carte(p) {
+      var l = reuniesDe(p), m = [res[p.id] ? scoreTexte(c, res[p.id]) : '', l.length ? 'réunit ' + pluriel(l.length, 'proposition proche', 'propositions proches') : ''].filter(Boolean).join(' · ');
+      var h = '<li class="gd-papier"' + (ecrit ? ' draggable="true" data-papier="' + p.id + '"' : '') + '><p class="gd-papier__titre"><a href="#/c/' + c.id + '/p/' + p.id + '">' + esc(p.Titre || 'Sans titre') + '</a></p>' + (m ? '<p class="gd-meta fr-mb-0">' + esc(m) + '</p>' : '');
+      if (l.length) h += '<ul class="gd-papier__reunies">' + l.map(function (x) { return '<li><span>' + esc(x.Titre || 'Sans titre') + (x.Auteur || x.Deposee_par ? ' <span class="gd-meta">· ' + esc(x.Auteur || x.Deposee_par) + '</span>' : '') + '</span>' + (ecrit ? '<button type="button" class="fr-link fr-link--sm" data-separer="' + x.id + '">Séparer<span class="fr-sr-only"> ' + esc(x.Titre) + '</span></button>' : '') + '</li>'; }).join('') + '</ul>';
+      if (!ecrit) return h + '</li>';
+      var autres = tetes.filter(function (q) { return q !== p; });
+      return h + '<div class="gd-papier__gestes"><select class="fr-select" data-ranger="' + p.id + '" id="ranger-' + p.id + '" aria-label="Ranger « ' + esc(p.Titre) + ' » dans un thème"><option value="">À ranger</option>' + themes.map(function (t) { return '<option' + (t === String(p.Theme || '').trim() ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>' +
+        (autres.length ? '<button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary" data-reunir="' + p.id + '">Réunir<span class="fr-sr-only"> « ' + esc(p.Titre) + ' » avec une autre</span></button>' : '') + '</div></li>';
+    }
+    function colonneTheme(t, l, i) {
+      var s = voir && c.Mode !== 'Notation' ? l.reduce(function (n, p) { return n + ((res[p.id] || {}).score || 0); }, 0) : null, n = l.reduce(function (k, p) { return k + 1 + reuniesDe(p).length; }, 0);
+      return '<section class="gd-theme gd-theme--' + (t === null ? 'sans' : i % 6) + '" data-theme-cible="' + esc(t === null ? '' : t) + '"><div class="gd-theme__tete"><h2 class="fr-h6">' + esc(t === null ? 'À ranger' : t) + '</h2>' +
+        (ecrit && t !== null ? '<button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary-no-outline fr-icon-edit-line" title="Renommer le thème « ' + esc(t) + ' »" data-renommer-theme="' + esc(t) + '">Renommer le thème « ' + esc(t) + ' »</button>' : '') + '</div>' +
+        '<p class="gd-meta">' + pluriel(n, 'proposition') + (s !== null ? ' · ' + esc(scoreTexte(c, { score: s, votants: 1 })) : '') + '</p>' + (l.length ? '<ul class="gd-papiers">' + trie(l).map(carte).join('') + '</ul>' : '<p class="fr-text--sm gd-theme__vide">' + (ecrit ? 'Glissez une proposition ici, ou choisissez ce thème dans sa liste.' : 'Aucune proposition.') + '</p>') + '</section>';
+    }
+    return '<div class="gd-titre-ligne fr-mb-2w"><p class="fr-mb-0" role="status"><strong>' + pluriel(toutes.length, 'proposition') + '</strong>' + (sans.length ? ', dont ' + sans.length + ' à ranger' : themes.length ? ', toutes rangées' : '') + '</p>' +
+      (ecrit ? '<button type="button" class="fr-btn fr-btn--sm fr-btn--secondary fr-icon-add-line fr-btn--icon-left" data-action="creer-theme">Créer un thème</button>' : '') + '</div>' +
+      (ecrit && !themes.length ? '<p>Créez un premier thème, puis rangez-y les propositions. Réunissez celles qui disent la même chose : chacune garde son auteur, et leurs votes s\'additionnent.</p>' : '') +
+      '<div class="gd-themes">' + (sans.length ? colonneTheme(null, sans, 0) : '') + themes.map(function (t, i) { return colonneTheme(t, tetes.filter(function (p) { return String(p.Theme || '').trim() === t; }), i); }).join('') + '</div>';
+  }
+  function activerThemes() {
+    var acts = [];
+    ['Theme', 'Reunie_avec'].forEach(function (k) { if (!colonne('Propositions', k)) acts.push(['AddColumn', 'Propositions', k, Object.assign({}, schema().Propositions.filter(function (x) { return x[0] === k; })[0][1])]); });
+    grist.docApi.applyUserActions(acts).then(charger).then(function () { var a = actionsAffichageRefs(); return a.length ? grist.docApi.applyUserActions(a) : null; }).then(function () { etat.alerte = { type: 'success', texte: 'Colonnes ajoutées. Créez un premier thème.' }; rendre(); }).catch(refusPlan);
+  }
+  function refusPlan(err) { etat.alerte = { type: 'error', texte: 'Ajout impossible : seuls les propriétaires du document peuvent ajouter des tables et des colonnes. (' + ((err && err.message) || err) + ')' }; rendre(); }
+  function creerTheme(c, ancien) {
+    window.ErgoLab.modale({ titre: ancien ? 'Renommer le thème' : 'Créer un thème', valider: ancien ? 'Renommer' : 'Créer le thème',
+      corps: '<div class="fr-input-group"><label class="fr-label" for="th-nom">Nom du thème<span class="fr-hint-text">Quelques mots : « Accueil et convivialité », « Outils »…</span></label><input class="fr-input" id="th-nom" name="nom" maxlength="60" required value="' + esc(ancien || '') + '"></div>',
+      surValider: function (f) {
+        var nom = f.elements.nom.value.trim();
+        if (!nom) { window.ErgoLab.erreurs([[f.elements.nom, 'Donnez un nom au thème.']]); return false; }
+        etat.themes = etat.themes || {}; var l = etat.themes[c.id] = (etat.themes[c.id] || []).filter(function (t) { return t !== ancien; });
+        if (l.indexOf(nom) < 0) l.push(nom);
+        var acts = ancien ? propositionsDe(c.id, true).filter(function (p) { return String(p.Theme || '').trim() === ancien; }).map(function (p) { return ['UpdateRecord', 'Propositions', p.id, { Theme: nom }]; }) : [];
+        if (acts.length) executer(acts, 'Thème renommé.'); else { etat.alerte = null; rendre(); }
+      } });
+  }
+  function ranger(pid, theme) {
+    var p = idx.Propositions[pid]; if (!p || String(p.Theme || '').trim() === theme) return Promise.resolve();
+    return executer([p].concat(reuniesDe(p)).map(function (x) { return ['UpdateRecord', 'Propositions', x.id, { Theme: theme }]; }), theme ? 'Rangée dans « ' + theme + ' ».' : 'Proposition à ranger.');
+  }
+  function reunir(c, pid) {
+    var p = idx.Propositions[pid], l = propositionsDe(c.id).filter(function (q) { return q !== p && !reunieA(q); }), th = String(p.Theme || '').trim();
+    // Les propositions du même thème d'abord : ce sont les plus proches.
+    l.sort(function (a, b) { return (String(b.Theme || '').trim() === th) - (String(a.Theme || '').trim() === th) || String(a.Titre).localeCompare(String(b.Titre), 'fr'); });
+    window.ErgoLab.modale({ titre: 'Réunir deux propositions proches', valider: 'Réunir',
+      corps: '<p>« ' + esc(p.Titre) + ' » sera rattachée à la proposition choisie. Elle reste visible, avec son auteur, et ses votes s\'ajoutent à la proposition choisie. Vous pourrez les séparer.</p>' +
+        '<div class="fr-select-group"><label class="fr-label" for="re-avec">Réunir avec</label><select class="fr-select" id="re-avec" name="avec">' + l.map(function (q) { return '<option value="' + q.id + '">' + esc(q.Titre || 'Sans titre') + '</option>'; }).join('') + '</select></div>',
+      surValider: function (f) {
+        var q = idx.Propositions[num(f.elements.avec.value)]; if (!q) return false;
+        executer([p].concat(reuniesDe(p)).map(function (x) { return ['UpdateRecord', 'Propositions', x.id, { Reunie_avec: q.id, Theme: q.Theme || '' }]; }), 'Réunie avec « ' + q.Titre + ' ».');
+      } });
+  }
+
+  // --- Arguments : pour et points d'attention, sous une proposition ------------------
+
+  function argumentsInstalles() { return DEMO || tableExiste(TABLE_ARGUMENTS); }
+  function modeArguments(c) { var m = argumentsInstalles() && c ? c.Arguments : ''; return ARGUMENTS_MODES.indexOf(m) > 0 ? m : ARGUMENTS_MODES[0]; }
+  function argumentsDe(pid) { return (data.Arguments || []).filter(function (a) { return num(a.Proposition) === pid && !num(a.Partage); }); }
+  function partagesDe(a) { var s = {}; (data.Arguments || []).forEach(function (x) { if (num(x.Partage) === a.id) s[typeof x.Depose_par === 'string' && x.Depose_par ? x.Depose_par : 'p' + x.id] = x; }); return s; }
+  function argumentsARelire(cid) { return (data.Arguments || []).filter(function (a) { return !num(a.Partage) && a.Etat === ETATS_ARGUMENT[0] && num((idx.Propositions[num(a.Proposition)] || {}).Consultation) === cid; }); }
+  function argumentsOuverts(c) { return !close(c); }
+  function blocArguments(c, p) {
+    if (modeArguments(c) === ARGUMENTS_MODES[0] || masquee(p)) return '';
+    var ecrit = !lectureSeule && !!moi && argumentsOuverts(c), tous = argumentsDe(p.id);
+    var h = '<section class="gd-arguments" aria-labelledby="gd-arg-t"><h2 class="fr-h5" id="gd-arg-t">Arguments</h2><div class="gd-arguments__colonnes">' + SENS_ARGUMENT.map(function (s, i) {
+      var l = tous.filter(function (a) { return (a.Sens || SENS_ARGUMENT[0]) === s && (a.Etat === ETATS_ARGUMENT[1] || (moi && a.Depose_par === moi.email && a.Etat === ETATS_ARGUMENT[0])); });
+      l.sort(function (a, b) { return Object.keys(partagesDe(b)).length - Object.keys(partagesDe(a)).length || a.id - b.id; });
+      var affiches = l.filter(function (a) { return a.Etat === ETATS_ARGUMENT[1]; }).length;
+      return '<div class="gd-arguments__' + (i ? 'attention' : 'pour') + '"><h3 class="fr-h6">' + (i ? 'Points d\'attention' : 'Pour') + ' (' + affiches + ')</h3>' + (l.length ? '<ul>' + l.map(function (a) {
+        var pa = partagesDe(a), n = Object.keys(pa).length, mien = moi && a.Depose_par === moi.email, partage = moi && pa[moi.email];
+        return '<li><p class="fr-mb-1v">' + texteMultiligne(a.Texte || '') + '</p><p class="gd-meta fr-mb-0">' + (a.Auteur ? esc(a.Auteur) + ' · ' : '') +
+          (a.Etat !== ETATS_ARGUMENT[1] ? badge('En attente de relecture', 'info') + ' ' : '') +
+          (mien ? (n ? pluriel(n, 'personne partage', 'personnes partagent') + ' cet avis · ' : '') + (ecrit ? '<button type="button" class="fr-link fr-link--sm" data-retirer-argument="' + a.id + '">Retirer</button>' : '')
+            : ecrit ? '<button type="button" class="fr-link fr-link--sm" data-partager="' + a.id + '" id="partager-' + a.id + '" aria-pressed="' + !!partage + '">' + (partage ? 'Vous partagez cet avis' : 'Je partage cet avis') + '</button> (' + n + ')' : pluriel(n, 'personne partage', 'personnes partagent') + ' cet avis') + '</p></li>';
+      }).join('') + '</ul>' : '<p class="fr-text--sm gd-meta">Aucun pour l\'instant.</p>') + '</div>';
+    }).join('') + '</div>';
+    if (ecrit) {
+      var cle = 'argument-' + p.id, b = brouillon(cle);
+      h += '<form class="gd-argument-form" data-form="argument" data-p="' + p.id + '" data-c="' + c.id + '"><fieldset class="fr-fieldset" aria-labelledby="ar-l"><legend class="fr-fieldset__legend fr-text--bold" id="ar-l">Ajouter un argument<span class="fr-hint-text">' + (modeArguments(c) === ARGUMENTS_MODES[1] ? 'Il s\'affiche après lecture par la personne qui gère la consultation, avec votre nom.' : 'Il s\'affiche tout de suite, avec votre nom.') + '</span></legend>' +
+        SENS_ARGUMENT.map(function (s, i) { return '<div class="fr-fieldset__element fr-fieldset__element--inline"><div class="fr-radio-group fr-radio-group--sm"><input type="radio" id="ar-' + i + '" name="ar-sens" value="' + esc(s) + '"' + ((b.Sens || SENS_ARGUMENT[0]) === s ? ' checked' : '') + ' data-brouillon="' + cle + '" data-champ="Sens"><label class="fr-label" for="ar-' + i + '">' + (i ? 'Un point d\'attention' : 'Un argument pour') + '</label></div></div>'; }).join('') + '</fieldset>' +
+        champ('ar-texte', 'Votre argument', b.Texte || '', { cle: cle, champ: 'Texte', multiligne: true, lignes: 2, attrs: 'maxlength="400"', aide: 'Une idée par argument, 400 caractères au plus.' }) + '<button type="submit" class="fr-btn fr-btn--sm">Ajouter</button></form>';
+    }
+    return h + '</section>';
+  }
+  // Onglet Gérer : activer les arguments, puis les relire.
+  function vueReglageArguments(c) {
+    var h = '<section class="fr-mt-6w"><h2 class="fr-h5" id="gd-arguments">Arguments</h2><p class="fr-text--sm">Sous chaque proposition, deux colonnes courtes : les arguments pour et les points d\'attention. Une personne peut partager un argument déjà écrit plutôt que le répéter.</p>';
+    if (!DEMO && (!argumentsInstalles() || !colonne('Consultations', 'Arguments'))) {
+      return h + '<p class="fr-text--sm">Pour les activer, le widget crée la table <code>Arguments</code>, avec ses règles d\'accès, et la colonne <code>Arguments</code> de la table Consultations. À faire par un propriétaire du document.</p><button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-action="installer-arguments">Créer la table Arguments</button></section>';
+    }
+    var m = modeArguments(c), l = (data.Arguments || []).filter(function (a) { return !num(a.Partage) && a.Etat !== ETATS_ARGUMENT[2] && num((idx.Propositions[num(a.Proposition)] || {}).Consultation) === c.id; });
+    l.sort(function (a, b) { return (b.Etat === ETATS_ARGUMENT[0]) - (a.Etat === ETATS_ARGUMENT[0]) || b.id - a.id; });
+    h += '<div class="fr-select-group gd-arguments-mode"><label class="fr-label" for="arg-mode">Arguments de cette consultation</label><select class="fr-select" id="arg-mode" data-arguments-mode="' + c.id + '">' + ARGUMENTS_MODES.map(function (x) { return '<option' + (x === m ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div>';
+    if (l.length) h += '<ul class="gd-moderer">' + l.map(function (a) {
+      var att = a.Etat === ETATS_ARGUMENT[0], t = '<span class="fr-sr-only"> : ' + esc(String(a.Texte || '').slice(0, 60)) + '</span>';
+      return '<li class="gd-moderer__ligne"><div><strong>' + esc((a.Sens || SENS_ARGUMENT[0]) + ' : ') + '</strong>' + texteMultiligne(a.Texte || '') + '<p class="gd-meta fr-mb-0">' + esc([a.Auteur, (idx.Propositions[num(a.Proposition)] || {}).Titre].filter(Boolean).join(' · ')) + '</p></div><p class="gd-moderer__etat">' + (att ? badge('À relire', 'warning') : badge('Affiché', 'success')) + '</p>' +
+        '<ul class="gd-moderer__gestes">' + (att ? '<li><button type="button" class="fr-btn fr-btn--sm fr-btn--secondary" data-argument-etat="' + ETATS_ARGUMENT[1] + '" data-id="' + a.id + '">Afficher' + t + '</button></li>' : '') + '<li><button type="button" class="fr-btn fr-btn--sm fr-btn--tertiary" data-argument-etat="' + ETATS_ARGUMENT[2] + '" data-id="' + a.id + '">Écarter' + t + '</button></li></ul></li>';
+    }).join('') + '</ul>';
+    else if (m !== ARGUMENTS_MODES[0]) h += '<p class="fr-text--sm">Aucun argument pour l\'instant.</p>';
+    return h + '</section>';
+  }
+  function installerArguments(c) {
+    var a = [];
+    if (!tableExiste(TABLE_ARGUMENTS)) a.push(['AddTable', TABLE_ARGUMENTS, schemaArguments().map(function (x) { return Object.assign({ id: x[0] }, x[1]); })]);
+    if (!colonne('Consultations', 'Arguments')) a.push(['AddColumn', 'Consultations', 'Arguments', choix(ARGUMENTS_MODES)]);
+    return grist.docApi.applyUserActions(a.concat([])).then(function () { return grist.docApi.applyUserActions([['UpdateRecord', 'Consultations', c.id, { Arguments: ARGUMENTS_MODES[1] }]]); })
+      .then(charger).then(function () { var b = actionsAffichageRefs(); return b.length ? grist.docApi.applyUserActions(b) : null; })
+      .then(function () { return window.DonneesLab ? DonneesLab.lire().then(function (acl) { return DonneesLab.installerRegles(acl, meta, REGLES_ACCES.filter(function (r) { return r.table === TABLE_ARGUMENTS; }), []); }) : null; })
+      .then(function () { aclDonnees = null; etat.alerte = { type: 'success', texte: 'Arguments activés, relus avant affichage. Leurs règles d\'accès sont posées.' }; return charger(); }).then(rendre).catch(refusPlan);
+  }
+  function schemaArguments() {
+    return [['Proposition', { type: 'Ref:Propositions' }], ['Sens', choix(SENS_ARGUMENT)], ['Texte', { type: 'Text' }], ['Auteur', { type: 'Text', isFormula: false, formula: 'user.Name' }], ['Etat', Object.assign(choix(ETATS_ARGUMENT), { label: 'État' })],
+      ['Partage', { type: 'Int', label: 'Partage l\'argument n°' }], ['Depose_par', { type: 'Text', isFormula: false, formula: 'user.Email', label: 'Déposé par' }], ['Depose_le', { type: 'DateTime:Europe/Paris', isFormula: false, formula: 'NOW()', label: 'Déposé le' }]];
+  }
+
+  // --- Résultats sur deux axes (mode Notation) --------------------------------------
+
+  function blocDeuxAxes(c, res) {
+    var cr = criteresDe(c.id); if (cr.length < 2) return '';
+    var ax = etat.axes = etat.axes || {}, a = ax[c.id] = ax[c.id] || [cr[0].id, cr[1].id];
+    a = a.map(function (id, i) { return cr.some(function (x) { return x.id === id; }) ? id : cr[i].id; });
+    var kx = cr.map(function (x) { return x.id; }).indexOf(a[0]), ky = cr.map(function (x) { return x.id; }).indexOf(a[1]), nx = cr[kx].Nom, ny = cr[ky].Nom;
+    var pts = res.filter(function (r) { return r.details[kx].moyenne !== null && r.details[ky].moyenne !== null; }).map(function (r, i) { return { r: r, n: i + 1, x: r.details[kx].moyenne, y: r.details[ky].moyenne }; });
+    var h = '<section class="gd-axes"><h2 class="fr-h5 fr-mt-4w">Les propositions sur deux critères</h2><div class="gd-axes__choix">' + [['x', 'Axe horizontal', 0], ['y', 'Axe vertical', 1]].map(function (s) {
+      return '<div class="fr-select-group"><label class="fr-label" for="axe-' + s[0] + '">' + s[1] + '</label><select class="fr-select" id="axe-' + s[0] + '" data-axe="' + s[2] + '">' + cr.map(function (x) { return '<option value="' + x.id + '"' + (x.id === a[s[2]] ? ' selected' : '') + '>' + esc(x.Nom) + '</option>'; }).join('') + '</select></div>';
+    }).join('') + '</div>';
+    if (kx === ky) return h + '<p class="fr-text--sm">Choisissez deux critères différents.</p></section>';
+    if (!pts.length) return h + '<p class="fr-text--sm">Aucune proposition n\'est encore notée sur ces deux critères.</p></section>';
+    // Dessiné à la largeur de l'écran : le texte garde sa taille au téléphone. Une demi-graduation de marge laisse la place aux noms des zones.
+    var etroit = window.innerWidth < 640, W = etroit ? Math.max(260, Math.min(560, window.innerWidth - 80)) : 560, H = etroit ? W : 400, n1 = etroit ? 9 : 24;
+    var g = { l: 32, r: 8, t: 8, b: 36 }, X = function (v) { return g.l + (v - 0.4) / 5.2 * (W - g.l - g.r); }, Y = function (v) { return H - g.b - (v - 0.4) / 5.2 * (H - g.t - g.b); }, mx = X(3), my = Y(3);
+    var court = function (t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+    var s = '<rect class="gd-ax-fort" x="' + mx + '" y="' + g.t + '" width="' + (W - g.r - mx) + '" height="' + (my - g.t) + '"/><rect class="gd-ax-cadre" x="' + g.l + '" y="' + g.t + '" width="' + (W - g.l - g.r) + '" height="' + (H - g.t - g.b) + '"/>' +
+      '<line class="gd-ax-milieu" x1="' + mx + '" x2="' + mx + '" y1="' + g.t + '" y2="' + (H - g.b) + '"/><line class="gd-ax-milieu" x1="' + g.l + '" x2="' + (W - g.r) + '" y1="' + my + '" y2="' + my + '"/>' +
+      '<text class="gd-ax-zone gd-ax-zone--fort" text-anchor="end" x="' + (W - g.r - 10) + '" y="' + (g.t + 20) + '">Fort sur les deux</text><text class="gd-ax-zone" x="' + (g.l + 10) + '" y="' + (g.t + 20) + '">Fort : ' + esc(court(ny, n1)) + '</text>' +
+      '<text class="gd-ax-zone" text-anchor="end" x="' + (W - g.r - 10) + '" y="' + (H - g.b - 10) + '">Fort : ' + esc(court(nx, n1)) + '</text><text class="gd-ax-zone" x="' + (g.l + 10) + '" y="' + (H - g.b - 10) + '">Faible sur les deux</text>' +
+      '<text class="gd-ax-titre" text-anchor="middle" x="' + ((g.l + W - g.r) / 2) + '" y="' + (H - 12) + '">' + esc(court(nx, etroit ? 34 : 50)) + ' →</text><text class="gd-ax-titre" text-anchor="middle" transform="translate(16 ' + ((g.t + H - g.b) / 2) + ') rotate(-90)">' + esc(court(ny, etroit ? 30 : 40)) + ' →</text>';
+    // Deux propositions au même endroit : la seconde est décalée d'un rien, pour que les deux numéros se lisent.
+    var pris = [];
+    pts.forEach(function (p) { var px = X(p.x), py = Y(p.y), k = 0; while (pris.some(function (q) { return Math.abs(q[0] - px) < 20 && Math.abs(q[1] - py) < 20; }) && k++ < 12) px += px > W - 60 ? -22 : 22; pris.push([px, py]); p.px = px; p.py = py; });
+    s += pts.map(function (p) { return '<g><circle class="gd-ax-point' + (p.x >= 3 && p.y >= 3 ? ' gd-ax-point--fort' : '') + '" cx="' + p.px + '" cy="' + p.py + '" r="12"/><text class="gd-ax-n" text-anchor="middle" x="' + p.px + '" y="' + (p.py + 4) + '">' + p.n + '</text></g>'; }).join('');
+    var nb = function (v) { return arrondi(v, 1).toLocaleString('fr-FR'); };
+    return h + '<div class="gd-axes__vue"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(ny + ' et ' + nx + ' : ' + pluriel(pts.length, 'proposition') + '. Les notes sont dans la liste numérotée qui suit.') + '">' + s + '</svg>' +
+      '<ol class="gd-axes__liste">' + pts.map(function (p) { return '<li><span class="gd-axes__n" aria-hidden="true">' + p.n + '</span><span><a href="#/c/' + c.id + '/p/' + p.r.p.id + '">' + esc(p.r.p.Titre) + '</a><br><span class="gd-meta">' + esc(nx) + ' ' + nb(p.x) + ' · ' + esc(ny) + ' ' + nb(p.y) + '</span></span></li>'; }).join('') + '</ol></div>' +
+      '<p class="fr-text--xs gd-meta">Moyenne des notes, de 1 à 5. Les lignes coupent à 3.</p></section>';
   }
 
   // --- Dépôt ----------------------------------------------------------------
@@ -875,7 +1072,7 @@
         '</p></div>' + vueSuites(c, props.map(function (p) { return { p: p }; }), false);
     }
     var res = resultats(c), max = res.reduce(function (m, r) { return Math.max(m, r.score); }, 0) || 1;
-    var sansVote = props.filter(function (p) { return !soumise(p); }).map(function (p) { return { p: p }; });
+    var sansVote = props.filter(function (p) { return !soumise(p) || reunieA(p); }).map(function (p) { return { p: p }; });
     if (!res.length) return '<div class="fr-callout"><p class="fr-callout__text">Aucune proposition n\'est soumise au vote dans cette consultation.</p></div>' + vueSuites(c, sansVote, false);
     var n = participants(c.id), connus = data.Votants.length;
     window.ExportLab.definir('resultats', {
@@ -883,24 +1080,27 @@
       imprimer: function () { window.print(); },
       copier: function () { return window.ExportLab.copier(texteResultats(c)); }
     });
-    var h = '<div class="gd-resultats-tete">' + window.ExportLab.bouton('resultats', { csv: true, imprimer: true, copier: 'Copier le résumé' }) + '<ul class="gd-chiffres"><li><span class="gd-chiffres__n">' + n + '</span> participant' + (n > 1 ? 's' : '') + (connus >= n && connus ? ' sur ' + connus + ' personnes venues' : '') + '</li>' +
-      '<li><span class="gd-chiffres__n">' + res.length + '</span> proposition' + (res.length > 1 ? 's' : '') + (sansVote.length ? ' soumise' + (res.length > 1 ? 's' : '') + ' au vote' : '') + '</li>' +
-      '<li><span class="gd-chiffres__n">' + votesDe(c.id).length + '</span> ' + (c.Mode === 'Notation' ? 'notes' : 'votes') + '</li></ul></div>' +
+    var h = '<div class="gd-resultats-tete">' + window.ExportLab.bouton('resultats', { csv: true, imprimer: true, copier: 'Copier le résumé' }) + '</div>' + window.NavLab.chiffres([
+        { n: n, lib: 'participant' + (n > 1 ? 's' : ''), detail: connus >= n && connus ? 'sur ' + connus + ' personnes venues' : '' },
+        { n: res.length, lib: 'proposition' + (res.length > 1 ? 's' : '') + (sansVote.length ? ' soumise' + (res.length > 1 ? 's' : '') + ' au vote' : '') },
+        { n: votesDe(c.id).length, lib: c.Mode === 'Notation' ? 'notes' : 'votes' }]) +
       '<h2 class="fr-h5">Classement</h2><ol class="gd-classement">' + res.map(function (r, i) {
         var part = Math.round(r.score / max * 100);
         return '<li class="gd-classement__ligne"><span class="gd-classement__rang">' + (i + 1) + '</span><div class="gd-classement__corps">' +
           '<p class="gd-classement__titre"><a href="#/c/' + c.id + '/p/' + r.p.id + '">' + esc(r.p.Titre) + '</a> ' + badgeStatut(r.p.Statut) + '</p>' +
           '<div class="gd-barre" aria-hidden="true"><span style="width:' + part + '%"></span></div>' +
           '<p class="gd-meta">' + esc(scoreTexte(c, r)) + ' · ' + pluriel(r.votants, 'participant') +
-          (c.Mode === 'Notation' && r.details.length > 1 ? ' · ' + r.details.map(function (d) { return esc(d.nom) + ' ' + (d.moyenne === null ? '–' : arrondi(d.moyenne, 1).toLocaleString('fr-FR')); }).join(', ') : '') + '</p></div></li>';
+          (c.Mode === 'Notation' && r.details.length > 1 ? ' · ' + r.details.map(function (d) { return esc(d.nom) + ' ' + (d.moyenne === null ? '–' : arrondi(d.moyenne, 1).toLocaleString('fr-FR')); }).join(', ') : '') + (reuniesDe(r.p).length ? ' · réunit ' + pluriel(reuniesDe(r.p).length, 'proposition proche', 'propositions proches') : '') + '</p></div></li>';
       }).join('') + '</ol>';
+    if (c.Mode === 'Notation') h += blocDeuxAxes(c, res);
     return h + vueSuites(c, res.concat(sansVote), true);
   }
   // Export du classement : aucun nom de votant, seulement les totaux déjà affichés.
   function exporterResultats(c, res, sansVote) {
-    return window.ExportLab.csv(c.Titre || 'resultats', [['Rang', 'Proposition', 'Résultat', 'Participants', 'État', 'Suite donnée']].concat(res.map(function (r, i) {
-      return [i + 1, r.p.Titre || '', scoreTexte(c, r), r.votants, r.p.Statut || '', r.p.Suite || ''];
-    }), sansVote.map(function (r) { return ['', r.p.Titre || '', 'Non soumise au vote', '', r.p.Statut || '', r.p.Suite || '']; })));
+    var th = themesDe(c.id).length > 0, t = function (p) { return th ? [p.Theme || ''] : []; };
+    return window.ExportLab.csv(c.Titre || 'resultats', [['Rang', 'Proposition', 'Résultat', 'Participants', 'État', 'Suite donnée'].concat(th ? ['Thème'] : [])].concat(res.map(function (r, i) {
+      return [i + 1, r.p.Titre || '', scoreTexte(c, r), r.votants, r.p.Statut || '', r.p.Suite || ''].concat(t(r.p));
+    }), sansVote.map(function (r) { return ['', r.p.Titre || '', reunieA(r.p) ? 'Réunie avec « ' + reunieA(r.p).Titre + ' »' : 'Non soumise au vote', '', r.p.Statut || '', r.p.Suite || ''].concat(t(r.p)); })));
   }
   function texteResultats(c) {
     var res = resultats(c);
@@ -1044,6 +1244,7 @@
       if (aclDonnees && !aclDonnees.illisible) { var n = DonneesLab.aInstaller(aclDonnees, meta, reglesAcces(), []).length; point(!n, n ? 'Règles d\'accès à installer' : 'Règles d\'accès installées', 'Ouvrir Réglages › Données', 'data-reglage-onglet="donnees"'); }
     }
     point(!mod, mod ? pluriel(mod, 'proposition') + ' à modérer' : 'Aucune proposition à modérer', 'Modérer', 'data-aller="gd-moderation"');
+    if (argumentsARelire(c.id).length) point(false, pluriel(argumentsARelire(c.id).length, 'argument') + ' à relire', 'Relire', 'data-aller="gd-arguments"');
     var lien = reglages.publication && reglages.publication.lienDoc;
     if (c.Publique === false) point(null, 'Consultation absente de la page publique', 'Voir la publication', 'data-aller="gd-publication"');
     else point(lien ? true : null, lien ? 'Page publique diffusée' : 'Page publique non diffusée', 'Voir la publication', lien || !configLab ? 'data-aller="gd-publication"' : 'data-reglage-onglet="publication"');
@@ -1070,7 +1271,7 @@
         champ('g-max', 'Points au plus par proposition', v('Max_par_proposition', 3), { cle: cle, champ: 'Max_par_proposition', type: 'number', attrs: 'min="1"' }) : '') +
       '</div><ul class="fr-btns-group fr-btns-group--inline-md"><li><button type="submit" class="fr-btn">' + (c ? 'Enregistrer' : 'Créer la consultation') + '</button></li></ul></form>';
     if (c && (mode === 'Notation')) h += vueCriteres(c);
-    if (c) h += vueModeration(c) + vueSoumises(c) + vuePublication(c);
+    if (c) h += vueModeration(c) + vueReglageArguments(c) + vueSoumises(c) + vuePublication(c);
     if (c) {
       h += '<section class="fr-mt-6w"><h2 class="fr-h5">Supprimer la consultation</h2>';
       h += etat.suppression === 'c' + c.id ?
@@ -1262,7 +1463,7 @@
       try { var o = JSON.parse(sec.shareOptions || '{}'); return !!(o.publish && o.form); } catch (e) { return false; }
     });
   }
-  var URL_QUESTIONNAIRE = 'https://lab17bis.github.io/grist-questionnaire/v1/';
+  var URL_QUESTIONNAIRE = 'https://lab17bis.github.io/grist-questionnaire/v2/';
   function idAleatoire() { return 'v' + Math.random().toString(36).slice(2, 12); }
   // Questionnaire de vote : consultation et proposition préremplies par le lien, valeur du vote, code ou courriel selon le niveau
   // de chaque consultation (une question n'apparaît que pour les consultations qui la demandent).
@@ -1792,7 +1993,7 @@
     var aff = [];
     [['Propositions', 'Consultation', 'Consultations', 'Titre'], ['Criteres', 'Consultation', 'Consultations', 'Titre'], ['Votes', 'Consultation', 'Consultations', 'Titre'],
       ['Votes', 'Proposition', 'Propositions', 'Titre'], ['Votes', 'Critere', 'Criteres', 'Nom'], [TABLE_PUBLICS, 'Consultation', 'Consultations', 'Titre'], [TABLE_DEPOTS, 'Consultation', 'Consultations', 'Titre'],
-      [TABLE_PUBLICS, 'Proposition', 'Propositions', 'Titre'], [TABLE_PUBLICS, 'Critere', 'Criteres', 'Nom']].forEach(function (r) {
+      [TABLE_PUBLICS, 'Proposition', 'Propositions', 'Titre'], [TABLE_PUBLICS, 'Critere', 'Criteres', 'Nom'], ['Propositions', 'Reunie_avec', 'Propositions', 'Titre'], [TABLE_ARGUMENTS, 'Proposition', 'Propositions', 'Titre']].forEach(function (r) {
       var c = colonne(r[0], r[1]), v = colonne(r[2], r[3]);
       if (c && v && !c.visibleCol) { aff.push(['ModifyColumn', r[0], r[1], { visibleCol: v.id }]); aff.push(['SetDisplayFormula', r[0], null, c.id, '$' + r[1] + '.' + r[3]]); }
     });
@@ -1933,6 +2134,7 @@
     ['Votes', 'aucun', 'votes et soutiens faits dans Grist, au nom du compte (protégés par les règles d\'accès)'],
     [TABLE_PUBLICS, 'grist-questionnaire (formulaire de vote public branché sur cette table)', 'votes envoyés par le formulaire public, reconnus par code ou courriel'],
     [TABLE_DEPOTS, 'grist-questionnaire (formulaire de dépôt public branché sur cette table)', 'propositions envoyées par le formulaire public, en attente de modération : « Rendre visible » les copie dans Propositions'],
+    [TABLE_ARGUMENTS, 'aucun', 'facultative : arguments pour et points d\'attention, écrits au nom du compte et relus avant affichage'],
     ['Projets', 'grist-projet (banque des projets)', 'facultative : une proposition retenue peut y devenir un projet (bouton « Lancer un projet » dans Résultats et suites)']];
   var REGLES_ACCES = [
     { table: 'Votes', cols: '*', formule: 'user.Access != OWNER and newRec.Votant != user.Email', droits: '-CU',
@@ -1955,6 +2157,17 @@
       memo: 'Les dépôts en attente de modération ne sont pas lisibles sans compte', effet: 'les propositions en attente de modération ne sont pas lisibles sans compte (document public)' },
     { table: 'Votants', cols: 'Email,Nom', formule: 'not user.IsLoggedIn', droits: '-R',
       memo: 'La liste des votants n\'est pas lisible sans compte', effet: 'les noms et adresses des votants ne sont pas lisibles sans compte (document public)' }];
+  REGLES_ACCES.push(
+    { table: TABLE_ARGUMENTS, cols: '*', formule: 'user.Access != OWNER and newRec.Depose_par != user.Email', droits: '-C',
+      memo: 'Un argument est enregistré au nom de la personne connectée', effet: 'un argument est toujours enregistré au nom de la personne connectée' },
+    { table: TABLE_ARGUMENTS, cols: '*', formule: 'user.Access != OWNER and rec.Depose_par != user.Email', droits: '-D',
+      memo: 'On ne supprime pas l\'argument d\'une autre personne', effet: 'on ne supprime pas l\'argument d\'une autre personne : la personne qui gère peut l\'écarter' },
+    { table: TABLE_ARGUMENTS, cols: 'Texte,Sens,Proposition,Partage,Depose_par,Auteur', formule: 'user.Access != OWNER and rec.Depose_par != user.Email', droits: '-U',
+      memo: 'On ne modifie pas l\'argument d\'une autre personne', effet: 'on ne réécrit pas l\'argument d\'une autre personne' },
+    { table: TABLE_ARGUMENTS, cols: 'Depose_par', formule: 'not user.IsLoggedIn', droits: '-R',
+      memo: 'L\'adresse des auteurs d\'arguments n\'est pas lisible sans compte', effet: 'l\'adresse des auteurs d\'arguments n\'est pas lisible sans compte (document public)' },
+    { table: TABLE_ARGUMENTS, cols: '*', formule: 'not user.IsLoggedIn and rec.Etat != "Affiché"', droits: '-R',
+      memo: 'Les arguments à relire ou écartés ne sont pas lisibles sans compte', effet: 'les arguments à relire ou écartés ne sont pas lisibles sans compte (document public)' });
   // Masquer Votes.Votant aux visiteurs sans compte n'est possible qu'une fois les votes faits dans Grist reconnus par un numéro
   // (formule Bulletin à jour) : sinon la page publique ne pourrait plus les compter.
   var REGLE_VOTANT = { table: 'Votes', cols: 'Votant,Code,Courriel', formule: 'not user.IsLoggedIn', droits: '-R',
@@ -1978,7 +2191,7 @@
     DonneesLab.lienStructure('Propositions', 'Structure', 'relie la structure déclarée de la proposition à sa fiche (par son nom ou son sigle)'),
     DonneesLab.lienEmail('Votants', 'Email', 'Personne_fiche', 'relie chaque votant à sa fiche de l\'annuaire par son adresse : participation par structure, sans rien changer au vote')] : [];
   var aclDonnees = null;
-  function optionsDonnees() { return { demo: DEMO, tables: TABLES.concat([TABLE_CODES, TABLE_PUBLICS, TABLE_DEPOTS].filter(tableExiste)), partage: PARTAGE, regles: reglesAcces(), anciens: [], noteRegles: NOTE_REGLES, liens: LIENS }; }
+  function optionsDonnees() { return { demo: DEMO, tables: TABLES.concat([TABLE_CODES, TABLE_PUBLICS, TABLE_DEPOTS, TABLE_ARGUMENTS].filter(tableExiste)), partage: PARTAGE, regles: reglesAcces(), anciens: [], noteRegles: NOTE_REGLES, liens: LIENS }; }
   function rendreDonnees(zone) {
     if (!window.DonneesLab) { zone.innerHTML = ''; return; }
     if (!DEMO && !aclDonnees) DonneesLab.lire().then(function (a) { aclDonnees = a; if (configLab) configLab.rafraichir('donnees'); });
@@ -2039,9 +2252,9 @@
           lienDoc: (brouillonReglages.publication && brouillonReglages.publication.lienDoc) || '',
           texte: 'Les consultations, propositions, résultats et suites données s\'affichent en page complète, sans compte Grist, en lecture seule. Les adresses de courriel des votants ne sont jamais lues par la page publique, mais protégez-les aussi dans les permissions avancées du document.',
           champs: [{ libelle: 'Lien du questionnaire de vote (facultatif)', aide: 'La page publique propose un bouton « Voter » vers ce lien. Avec grist-questionnaire, collez le lien DSFR du questionnaire de vote suivi de &pre_Consultation={consultation} : la consultation est déjà choisie. {consultation} est remplacé par le numéro de la consultation.',
-            exemple: 'https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienVote) || '' },
+            exemple: 'https://lab17bis.github.io/grist-questionnaire/v2/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienVote) || '' },
             { libelle: 'Lien du questionnaire de dépôt (facultatif)', aide: 'La page publique propose un bouton « Déposer une proposition » vers ce lien quand une consultation accepte les dépôts. Il est enregistré tout seul quand vous créez le formulaire de dépôt (Réglages › Votes et dépôts). {consultation} est remplacé par le numéro de la consultation.',
-              exemple: 'https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienDepot) || '' }],
+              exemple: 'https://lab17bis.github.io/grist-questionnaire/v2/formulaire.html?grist=…&pre_Consultation={consultation}', valeur: (brouillonReglages.publication && brouillonReglages.publication.lienDepot) || '' }],
           construire: function (l) { return window.GristPublic ? window.GristPublic.lien(location.href.split('#')[0].split('?')[0], { doc: l, table: 'Consultations' }) : null; },
           surChangement: function (l, champs) { brouillonReglages.publication = { lienDoc: l, lienVote: (champs && champs[0] && champs[0].valeur) || '', lienDepot: (champs && champs[1] && champs[1].valeur) || '' }; }
         } },
@@ -2094,10 +2307,10 @@
   function schema() {
     return {
       Consultations: [['Titre', { type: 'Text' }], ['Question', { type: 'Text' }], ['Description', { type: 'Text' }], ['Mode', choix(MODES)], ['Phase', choix(PHASES)],
-        ['Echeance', { type: 'Date' }], ['Resultats', choix(VISIBILITES)], ['Points', { type: 'Int' }], ['Max_par_proposition', { type: 'Int' }], ['Publique', { type: 'Bool' }], [NOM_COLONNE_CONFIG, { type: 'Text' }]],
+        ['Echeance', { type: 'Date' }], ['Resultats', choix(VISIBILITES)], ['Points', { type: 'Int' }], ['Max_par_proposition', { type: 'Int' }], ['Publique', { type: 'Bool' }], ['Arguments', choix(ARGUMENTS_MODES)], [NOM_COLONNE_CONFIG, { type: 'Text' }]],
       Propositions: [['Consultation', { type: 'Ref:Consultations' }], ['Titre', { type: 'Text' }], ['Description', { type: 'Text' }], ['Type', choix(L.types)],
         ['Auteur', { type: 'Text' }], ['Structure', { type: 'Text' }], ['Lien', { type: 'Text' }], ['Image', { type: 'Text' }], ['Illustration', { type: 'Attachments' }],
-        ['Statut', choix(L.statuts)], ['Suite', { type: 'Text' }], ['Masquee', { type: 'Bool' }], ['Sans_vote', { type: 'Bool' }],
+        ['Statut', choix(L.statuts)], ['Suite', { type: 'Text' }], ['Masquee', { type: 'Bool' }], ['Sans_vote', { type: 'Bool' }], ['Theme', { type: 'Text', label: 'Thème' }], ['Reunie_avec', { type: 'Ref:Propositions', label: 'Réunie avec' }],
         ['Deposee_par', { type: 'Text', isFormula: false, formula: 'user.Name' }], ['Deposee_le', { type: 'DateTime:Europe/Paris', isFormula: false, formula: 'NOW()' }]],
       Criteres: [['Consultation', { type: 'Ref:Consultations' }], ['Nom', { type: 'Text' }], ['Description', { type: 'Text' }], ['Poids', { type: 'Numeric' }]],
       Votes: [['Consultation', { type: 'Ref:Consultations' }], ['Proposition', { type: 'Ref:Propositions' }], ['Critere', { type: 'Ref:Criteres' }], ['Valeur', { type: 'Numeric' }],
@@ -2115,7 +2328,7 @@
   // La colonne des réglages n'en fait pas partie : elle est créée au premier enregistrement.
   // Colonnes facultatives : leur absence ne gêne rien (le widget s'en passe) ; elles sont ajoutées à la demande, depuis l'onglet Gérer.
   // Publique : sans elle, toutes les consultations sont publiques.
-  var FACULTATIVES = ['Consultations.Publique'];
+  var FACULTATIVES = ['Consultations.Publique', 'Consultations.Arguments', 'Propositions.Theme', 'Propositions.Reunie_avec'];
   function colonnesManquantes() {
     if (DEMO || PUBLIC || !meta.tables.length) return [];
     // Colonnes que la personne n'a pas le droit de lire : Grist en masque le nom, on ne peut pas dire ce qui manque.
@@ -2225,6 +2438,7 @@
   function voter(c, pid, mode, sens) {
     if (!soumise((idx.Propositions || {})[pid])) return;
     var v = monVote(c.id, pid), acts = [], msg = '';
+    if (reunieA(idx.Propositions[pid]) && !v) return;
     if (mode === 'soutien') {
       if (v) { acts.push(['RemoveRecord', 'Votes', v.id]); msg = 'Soutien retiré.'; }
       else { acts.push(['AddRecord', 'Votes', null, { Consultation: c.id, Proposition: pid, Valeur: 1 }]); msg = 'Soutien enregistré.'; }
@@ -2254,6 +2468,19 @@
     if (el.hasAttribute('data-aller')) { var ici = document.getElementById(el.getAttribute('data-aller')); if (ici) { if (!/^(INPUT|TEXTAREA|SELECT)$/.test(ici.tagName)) ici.setAttribute('tabindex', '-1'); ici.focus({ preventScroll: true }); ici.scrollIntoView({ block: 'center' }); } return; }
     if (el.hasAttribute('data-reglage-onglet')) { if (configLab) configLab.onglet(el.getAttribute('data-reglage-onglet')); return; }
     if (a === 'annuler-suppression') { etat.suppression = null; rendre(); return; }
+    if (a === 'activer-themes') { el.disabled = true; activerThemes(); return; }
+    if (a === 'creer-theme' && c) { creerTheme(c, ''); return; }
+    if (el.hasAttribute('data-renommer-theme') && c) { creerTheme(c, el.getAttribute('data-renommer-theme')); return; }
+    if (el.hasAttribute('data-reunir') && c) { reunir(c, num(el.getAttribute('data-reunir'))); return; }
+    if (el.hasAttribute('data-separer')) { executer([['UpdateRecord', 'Propositions', num(el.getAttribute('data-separer')), { Reunie_avec: 0 }]], 'Propositions séparées.'); return; }
+    if (a === 'installer-arguments' && c) { el.disabled = true; installerArguments(c); return; }
+    if (el.hasAttribute('data-argument-etat')) { var ea = el.getAttribute('data-argument-etat'); executer([['UpdateRecord', TABLE_ARGUMENTS, num(el.getAttribute('data-id')), { Etat: ea }]], ea === ETATS_ARGUMENT[1] ? 'Argument affiché.' : 'Argument écarté.'); return; }
+    if (el.hasAttribute('data-retirer-argument')) { executer([['RemoveRecord', TABLE_ARGUMENTS, num(el.getAttribute('data-retirer-argument'))]], 'Argument retiré.'); return; }
+    if (el.hasAttribute('data-partager') && moi) {
+      var ar = idx[TABLE_ARGUMENTS][num(el.getAttribute('data-partager'))], deja = ar && partagesDe(ar)[moi.email], idp = el.id;
+      if (ar) executer([deja ? ['RemoveRecord', TABLE_ARGUMENTS, deja.id] : ['AddRecord', TABLE_ARGUMENTS, null, { Proposition: num(ar.Proposition), Sens: ar.Sens, Partage: ar.id, Etat: ETATS_ARGUMENT[1] }]], '').then(function () { var r = document.getElementById(idp); if (r) r.focus(); });
+      return;
+    }
     if (a === 'ajouter-colonne') { el.disabled = true; ajouterColonne(el.getAttribute('data-col')); return; }
     if (a === 'completer-colonnes') { el.disabled = true; completerColonnes(); return; }
     if (el.hasAttribute('data-lancer-projet')) { el.disabled = true; lancerProjet(num(el.getAttribute('data-lancer-projet'))); return; }
@@ -2285,6 +2512,7 @@
     if (el.hasAttribute('data-confirmer-suppression')) {
       var cid = num(el.getAttribute('data-confirmer-suppression')), toutes = [];
       ['Votes', 'Criteres', 'Propositions'].forEach(function (t) { data[t].forEach(function (l) { if (num(l.Consultation) === cid) toutes.push(['RemoveRecord', t, l.id]); }); });
+      (data.Arguments || []).forEach(function (l) { if (num((idx.Propositions[num(l.Proposition)] || {}).Consultation) === cid) toutes.push(['RemoveRecord', TABLE_ARGUMENTS, l.id]); });
       (data.Votes_publics || []).forEach(function (l) { if (num(l.Consultation) === cid) toutes.push(['RemoveRecord', TABLE_PUBLICS, l.id]); });
       toutes.push(['RemoveRecord', 'Consultations', cid]);
       etat.suppression = null;
@@ -2326,6 +2554,9 @@
       });
       return;
     }
+    if (el.hasAttribute('data-ranger')) { ranger(num(el.getAttribute('data-ranger')), el.value).then(function () { var r = document.getElementById(el.id); if (r) r.focus(); }); return; }
+    if (el.hasAttribute('data-axe') && c) { var lx = etat.axes[c.id].slice(); lx[num(el.getAttribute('data-axe'))] = num(el.value); etat.axes[c.id] = lx; rendre(); var sx = document.getElementById(el.id); if (sx) sx.focus(); return; }
+    if (el.hasAttribute('data-arguments-mode')) { executer([['UpdateRecord', 'Consultations', num(el.getAttribute('data-arguments-mode')), { Arguments: el.value }]], el.value === ARGUMENTS_MODES[0] ? 'Arguments désactivés. Ceux déjà écrits sont gardés.' : 'Arguments activés.').then(function () { var r = document.getElementById('arg-mode'); if (r) r.focus(); }); return; }
     if (el.hasAttribute('data-publique')) {
       executer([['UpdateRecord', 'Consultations', num(el.getAttribute('data-publique')), { Publique: el.checked }]], el.checked ? 'Consultation visible sur la page publique.' : 'Consultation retirée de la page publique.').then(function () { var r = document.getElementById(el.id); if (r) r.focus(); });
       return;
@@ -2360,6 +2591,13 @@
       image.then(function () {
         return executer([['AddRecord', 'Propositions', null, champs]], 'Merci ! Votre proposition est déposée.', function () { delete etat.brouillons[cle]; etat.garderAlerte = true; location.hash = '#/c/' + cid; });
       }).catch(function (err) { etat.alerte = { type: 'error', texte: 'Dépôt impossible : ' + ((err && err.message) || err) }; rendre(); });
+      return;
+    }
+    if (type === 'argument') {
+      var pa = num(f.getAttribute('data-p')); cle = 'argument-' + pa; b = brouillon(cle);
+      if (!texte(b.Texte)) { window.ErgoLab.erreurs([[document.getElementById('ar-texte'), 'Écrivez votre argument.']]); return; }
+      var mo = modeArguments(consultation(cid)), rel = mo === ARGUMENTS_MODES[1];
+      executer([['AddRecord', TABLE_ARGUMENTS, null, { Proposition: pa, Sens: b.Sens || SENS_ARGUMENT[0], Texte: texte(b.Texte).slice(0, 400), Auteur: moi.nom, Etat: ETATS_ARGUMENT[rel ? 0 : 1] }]], rel ? 'Merci ! Votre argument s\'affichera après relecture.' : 'Argument ajouté.', function () { delete etat.brouillons[cle]; });
       return;
     }
     if (type === 'suite') {
@@ -2408,6 +2646,12 @@
     if (configLab && configLab.ongletActif() !== 'apercu') configLab.onglet(route().vue === 'reglages' ? 'reglages' : 'vue');
     rendre(); window.scrollTo(0, 0);
   });
+
+  // Ranger au glisser-déposer ; la liste de chaque carte fait la même chose au clavier et au doigt.
+  app.addEventListener('dragstart', function (e) { var p = e.target.closest && e.target.closest('[data-papier]'); if (!p) return; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'papier:' + p.getAttribute('data-papier')); p.classList.add('gd-papier--glisse'); });
+  app.addEventListener('dragend', function () { app.querySelectorAll('.gd-papier--glisse, .gd-theme--survol').forEach(function (x) { x.classList.remove('gd-papier--glisse', 'gd-theme--survol'); }); });
+  app.addEventListener('dragover', function (e) { var t = e.target.closest && e.target.closest('[data-theme-cible]'); if (!t || lectureSeule) return; e.preventDefault(); app.querySelectorAll('.gd-theme--survol').forEach(function (x) { if (x !== t) x.classList.remove('gd-theme--survol'); }); t.classList.add('gd-theme--survol'); });
+  app.addEventListener('drop', function (e) { var t = e.target.closest && e.target.closest('[data-theme-cible]'), m = /^papier:(\d+)$/.exec(e.dataTransfer.getData('text/plain') || ''); if (!t || !m || lectureSeule) return; e.preventDefault(); ranger(num(m[1]), t.getAttribute('data-theme-cible')); });
 
   app.addEventListener('focusout', function () {
     if (etat.rendreApresSaisie) { etat.rendreApresSaisie = false; setTimeout(rendre, 0); }

@@ -23,12 +23,12 @@ Chaque **consultation** a :
 
 Les propositions s'affichent par défaut dans un ordre au hasard, propre à chaque personne, pour ne pas avantager les premières déposées.
 
-Démonstration avec des données fictives (rien n'est enregistré) : <https://lab17bis.github.io/grist-consultation/v1/>
+Démonstration avec des données fictives (rien n'est enregistré) : <https://lab17bis.github.io/grist-consultation/v2/>
 
 ## Le brancher en 3 minutes
 
 1. **Créer un document Grist vide** (ou ouvrir un document existant).
-2. **Ajouter le widget** : *Ajouter › Ajouter une page › Personnalisé*, sur n'importe quelle table. Dans le panneau de droite, choisissez *URL personnalisée*, saisissez `https://lab17bis.github.io/grist-consultation/v1/` et donnez l'**accès complet au document**.
+2. **Ajouter le widget** : *Ajouter › Ajouter une page › Personnalisé*, sur n'importe quelle table. Dans le panneau de droite, choisissez *URL personnalisée*, saisissez `https://lab17bis.github.io/grist-consultation/v2/` et donnez l'**accès complet au document**.
 3. **Installer** : le widget propose *Créer les tables*, ou *Créer les tables avec un exemple fictif* pour essayer (sans votes). Il crée `Consultations`, `Propositions`, `Criteres`, `Votes` et `Votants` sans toucher aux tables existantes. À faire par un propriétaire du document.
 
 Invitez ensuite l'équipe dans le document (*Partager*) en **éditeur** : il faut pouvoir écrire pour déposer et voter. Une personne en lecture seule voit les propositions et les résultats, sans voter.
@@ -52,11 +52,12 @@ Chaque consultation se règle dans son onglet *Gérer* : titre, question, prése
 | Table | Colonnes |
 | --- | --- |
 | `Consultations` | `Titre`, `Question`, `Description`, `Mode` (choix), `Phase` (choix), `Echeance` (date), `Resultats` (choix), `Points` et `Max_par_proposition` (entiers, vote par points), `Publique` (case à cocher, facultative : absente, toutes les consultations sont publiques), `Config_consultation` |
-| `Propositions` | `Consultation` (référence), `Titre`, `Description`, `Type` (choix), `Auteur`, `Structure`, `Lien`, `Image` (adresse d'une image), `Illustration` (pièce jointe), `Statut` (choix), `Suite` (explication de la suite donnée), `Masquee` (case à cocher), `Sans_vote` (case à cocher), vos champs supplémentaires éventuels (une colonne chacun), `Deposee_par` et `Deposee_le` (remplis par Grist à la création) |
+| `Propositions` | `Consultation` (référence), `Titre`, `Description`, `Type` (choix), `Auteur`, `Structure`, `Lien`, `Image` (adresse d'une image), `Illustration` (pièce jointe), `Statut` (choix), `Suite` (explication de la suite donnée), `Masquee` (case à cocher), `Sans_vote` (case à cocher), `Theme` et `Reunie_avec` (facultatives : thème, et proposition à laquelle celle-ci est réunie), vos champs supplémentaires éventuels (une colonne chacun), `Deposee_par` et `Deposee_le` (remplis par Grist à la création) |
 | `Propositions_publiques` | Facultative, créée en un clic : propositions envoyées par le formulaire public, en attente de modération. `Consultation`, `Titre`, `Description`, `Type`, `Auteur`, `Structure`, `Lien`, les champs supplémentaires, `Envoye_le` (rempli par Grist), `Traitee` et `Ecartee` (cases à cocher) |
 | `Criteres` | `Consultation` (référence), `Nom`, `Description`, `Poids` (nombre) |
 | `Votes` | `Consultation`, `Proposition`, `Critere` (références), `Valeur` (nombre), `Votant` et `Vote_le` (remplis par Grist à la création : `user.Email` et `NOW()`) |
 | `Votants` | `Email` et `Nom` (remplis par Grist à la création) |
+| `Arguments` | Facultative, créée quand on active les arguments : `Proposition`, `Sens` (pour ou point d'attention), `Texte`, `Auteur`, `Etat` (à relire, affiché, écarté), `Partage` (numéro de l'argument partagé), `Depose_par` et `Depose_le` (remplis par Grist) |
 
 Les modes, étapes et visibilités sont utilisés par le code : ne les renommez pas. Les noms affichés des étapes (*Appel à contributions*, etc.) ne changent pas les valeurs stockées (`Dépôt seulement`, `Vote seulement`, `Dépôt et vote`, `Close`). Pour retirer une proposition sans la supprimer (doublon, hors sujet), cochez `Masquee`. Elle disparaît des vues et de la page publique ; les personnes à qui Grist envoie quand même ces lignes (règle d'accès réservant les propositions masquées aux propriétaires, éditeurs ou à une équipe de modération) la retrouvent avec la case « Afficher les propositions masquées » et un badge « Masquée ». `Masquee` seule n'est pas une protection : sans règle d'accès, toute personne qui lit le document peut lire la table.
 
@@ -70,7 +71,8 @@ Les modes, étapes et visibilités sont utilisés par le code : ne les renommez 
 
 | Dossier ou fichier | Rôle |
 | --- | --- |
-| `v1/` | Version stable figée, servie à l'adresse `…/v1/`. Ne pas modifier à la main. |
+| `v2/` | Version stable figée, servie à l'adresse `…/v2/`. Ne pas modifier à la main. |
+| `v1/` | Version précédente, toujours servie pour les documents qui l'utilisent. Ne pas modifier à la main. |
 | `outils/figer-version.sh` | Copie la version en cours dans `vN/`. |
 | `index.html`, `js/app.js`, `css/app.css` | L'application : consultations, propositions, votes, résultats, suites, réglages |
 | `commun/` | En-tête et pied de page configurables, communs aux outils `grist-*` |
@@ -113,6 +115,12 @@ L'onglet *Statistiques* de l'éditeur compte les affichages des pages du documen
 | Doublons | Évités par les règles d'accès recommandées | Évités par les colonnes calculées de Grist |
 
 La page publique du widget ne permet pas de voter : elle est en lecture seule. Pour envoyer une personne voter directement dans Grist, sans les menus du document, ajoutez `?style=light` à l'adresse de la page du widget.
+
+## Thèmes, arguments et lecture sur deux critères
+
+- **Thèmes** : après la collecte, l'onglet *Thèmes* range les propositions en colonnes. *Réunir* rattache une proposition proche à une autre : elle reste visible avec son auteur, ses votes s'ajoutent à la principale, et une personne qui avait soutenu les deux compte une seule fois. *Séparer* défait le rattachement.
+- **Arguments** : sous chaque proposition, deux colonnes courtes, pour et points d'attention. Ils s'activent consultation par consultation dans l'onglet *Gérer* : relus avant affichage, ou affichés tout de suite. La table `Arguments` et ses règles d'accès sont créées à ce moment. Sur une page publique, seuls les arguments affichés sont lisibles, jamais l'adresse de leur auteur.
+- **Deux critères** : en mode Notation, les propositions se placent sur deux critères au choix, avec les notes en regard.
 
 ## Déposer une proposition sans compte Grist
 
@@ -175,12 +183,18 @@ Recommandé dès que plusieurs personnes votent. L'outil les pose lui-même, à 
 | `Propositions_publiques` | `not user.IsLoggedIn` | Refuser *Lire* | Les propositions en attente de modération ne sont pas lisibles sans compte (document public). Règles non vérifiées en réel : testez un dépôt après les avoir posées. |
 | `Votants`, colonnes `Email`, `Nom` | `not user.IsLoggedIn` | Refuser *Lire* | Les noms et adresses des votants ne sont pas lisibles sans compte (document public). |
 | `Votes`, colonnes `Votant`, `Code`, `Courriel` | `not user.IsLoggedIn` | Refuser *Lire* | L'adresse des votants, les codes et les courriels ne sont pas lisibles sans compte. Proposée une fois le contrôle du vote à jour : la page publique compte alors les votes par leur numéro. |
+| `Arguments` | `newRec.Depose_par != user.Email` et `rec.Depose_par != user.Email` (sauf propriétaires) | Refuser *Créer*, *Modifier* et *Supprimer* | Chaque personne écrit en son nom et ne touche qu'à ses arguments ; la relecture (colonne `Etat`) reste possible |
+| `Arguments` | `not user.IsLoggedIn` | Refuser *Lire* (colonne `Depose_par`, et lignes non affichées) | Le public ne lit que les arguments affichés, sans adresse |
 
 Les propriétaires du document gardent tous les droits (pour corriger ou nettoyer). Conséquence : supprimer un critère qui a déjà reçu des votes devient réservé aux propriétaires. Ces règles ont été vérifiées sur une instance Grist réelle : le widget fonctionne normalement, et un vote au nom d'une autre personne est refusé par Grist. **Ces règles ne s'appliquent pas aux envois d'un formulaire Grist publié** : Grist autorise un formulaire publié à écrire toutes les colonnes de sa table. D'où la table `Votes_publics`, sans colonne `Votant`, pour le formulaire public. Pour masquer en plus les votes individuels, ajoutez une règle de lecture sur la table `Votes`.
 
 ## Version stable et version en cours
 
-Dans Grist, utilisez l'adresse de la **version stable** : `https://lab17bis.github.io/grist-consultation/v1/`. Elle ne change que pour corriger un défaut, sans toucher aux tables ni aux réglages. Une évolution qui les modifie paraît sous une nouvelle adresse (`v2/`) : les documents déjà en service restent sur `v1/` tant que vous ne changez pas l'adresse du widget.
+Dans Grist, utilisez l'adresse de la **version stable** : `https://lab17bis.github.io/grist-consultation/v2/`. Elle ne change que pour corriger un défaut, sans toucher aux tables ni aux réglages. Une évolution qui les modifie paraît sous une nouvelle adresse (`v3/`) : les documents déjà en service gardent leur version tant que vous ne changez pas l'adresse du widget.
+
+### Passer de la version 1 à la version 2
+
+Dans le panneau de la vue Grist (*Widget personnalisé › URL*), remplacez `v1` par `v2` dans l'adresse. Les tables et les réglages sont les mêmes : rien n'est à recopier. La version 2 n'ajoute une table ou une colonne qu'à votre demande. Pour revenir en arrière, remettez `v1` : ce que la version 2 a ajouté est gardé, et ignoré. L'adresse `v1/` et les liens publics déjà diffusés restent en service ; les nouveautés vont dans `v2/`.
 
 L'adresse sans numéro (`https://lab17bis.github.io/grist-consultation/`) suit la version en cours de développement. Elle sert à essayer les nouveautés ; ne l'utilisez pas pour un document en service.
 

@@ -30,7 +30,7 @@ with sync_playwright() as p:
     pg.goto(URL + '#/c/2'); pg.wait_for_selector('.gd-mur')
     verifier('boîte à idées : résultats cachés avant le vote', pg.locator('.gd-score').count() == 0)
     pg.locator('.gd-prop', has_text='annuaire').get_by_role('button', name='Soutenir').click()
-    verifier('résultats visibles après le vote', pg.locator('.gd-score').count() == 7)
+    verifier('résultats visibles après le vote', pg.locator('.gd-score').count() == 6)  # la proposition réunie à une autre n'a pas de résultat à elle
     pg.select_option('#f-statut', 'Réalisée')
     verifier('filtre suite donnée', pg.locator('.gd-prop').count() == 1)
     # Vote par points

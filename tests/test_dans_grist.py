@@ -180,7 +180,7 @@ with sync_playwright() as p:
     verifier('code individuel : trois codes créés, sans toucher au code commun', len([x for x in mock(pg)['tables']['Codes_vote']['lignes'] if x.get('Destinataire') != 'Code commun']) == 3)
     # Liens de vote personnels : le lien du formulaire (Publication), avec le code déjà rempli.
     f.locator('.cl-onglets button', has_text='Publication').click()
-    f.get_by_label('Lien du questionnaire de vote (facultatif)').fill('https://lab17bis.github.io/grist-questionnaire/v1/formulaire.html?doc=abc&consultation={consultation}')
+    f.get_by_label('Lien du questionnaire de vote (facultatif)').fill('https://lab17bis.github.io/grist-questionnaire/v2/formulaire.html?doc=abc&consultation={consultation}')
     f.get_by_label('Lien du questionnaire de vote (facultatif)').press('Tab')
     f.get_by_role('button', name='Enregistrer').first.click(); pg.wait_for_timeout(800)
     f.locator('.cl-onglets button', has_text='Réglages').click(); f.locator('.cl-sous button', has_text='Votes').click(); pg.wait_for_timeout(500)
