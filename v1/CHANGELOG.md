@@ -3,6 +3,18 @@
 Les adresses `/v1/` ne changent pas : chaque version ajoute ou corrige, sans retirer ce qui existe.
 
 
+## 2026-12-24
+
+- Formulaire de dépôt dans un document où grist-reunion a déjà le sien : chacun a sa table (`Propositions_deposees` pour les dépôts). Auparavant, le second formulaire remplaçait le questionnaire du premier.
+- Une table `Arguments` que vous avez créée pour autre chose n'est jamais modifiée.
+- Questionnaires de vote et de dépôt : remplis dès leur création, avant même de coller le lien du formulaire.
+- Prêt pour une future version : quand le dépôt en annonce une, les propriétaires du document peuvent changer de version depuis l'éditeur, sans rien recopier. Rien ne s'affiche pour l'instant.
+- Thèmes : ranger les propositions en colonnes, au glisser-déposer ou par une liste, et réunir celles qui se ressemblent. Chacune garde son auteur, les votes s'additionnent, une personne compte une fois.
+- Arguments : pour et points d'attention sous chaque proposition, relus avant affichage si vous le souhaitez. On peut partager un avis déjà écrit.
+- Résultats sur deux critères au choix (mode Notation).
+- Colonnes `Theme`, `Reunie_avec`, `Arguments` et table `Arguments` facultatives : ajoutées à la demande.
+- Bandeau de chiffres harmonisé dans tous les widgets : même présentation, mêmes repères au téléphone et en thème sombre.
+
 ## 2026-12-23
 
 - Les personnes qui ne sont pas propriétaires ne voient plus d'avertissement à tort (document à mettre à jour, colonnes manquantes, règles à installer) : Grist leur masque ces informations, le widget ne peut pas conclure.

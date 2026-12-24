@@ -17,7 +17,8 @@
    "Description": "Déposez vos idées à tout moment. L'équipe de direction les étudie chaque mois et indique la suite donnée à chacune.",
    "Mode": "Soutien",
    "Phase": "Dépôt et vote",
-   "Resultats": "Après avoir voté"
+   "Resultats": "Après avoir voté",
+   "Arguments": "Relus avant affichage"
   },
   {
    "id": 3,
@@ -145,7 +146,8 @@
    "Lien": "",
    "Masquee": false,
    "Deposee_par": "Lou Simon",
-   "Deposee_le": "J-40"
+   "Deposee_le": "J-40",
+   "Theme": "Mieux se connaître"
   },
   {
    "id": 7,
@@ -161,7 +163,8 @@
    "Lien": "",
    "Masquee": false,
    "Deposee_par": "Inès Roux",
-   "Deposee_le": "J-35"
+   "Deposee_le": "J-35",
+   "Theme": "Outils et modèles"
   },
   {
    "id": 8,
@@ -177,7 +180,8 @@
    "Lien": "",
    "Masquee": false,
    "Deposee_par": "Hugo Vincent",
-   "Deposee_le": "J-15"
+   "Deposee_le": "J-15",
+   "Theme": "Organisation du travail"
   },
   {
    "id": 9,
@@ -193,7 +197,8 @@
    "Lien": "",
    "Masquee": false,
    "Deposee_par": "Nina Fournier",
-   "Deposee_le": "J-60"
+   "Deposee_le": "J-60",
+   "Theme": "Outils et modèles"
   },
   {
    "id": 10,
@@ -209,7 +214,9 @@
    "Lien": "",
    "Masquee": false,
    "Deposee_par": "Malik Morel",
-   "Deposee_le": "J-5"
+   "Deposee_le": "J-5",
+   "Theme": "Mieux se connaître",
+   "Reunie_avec": 6
   },
   {
    "id": 11,
@@ -241,7 +248,8 @@
    "Lien": "https://www.modernisation.gouv.fr/",
    "Masquee": false,
    "Deposee_par": "Paul André",
-   "Deposee_le": "J-8"
+   "Deposee_le": "J-8",
+   "Theme": "Outils et modèles"
   },
   {
    "id": 13,
@@ -2181,6 +2189,63 @@
    "Envoye_le": "J-1",
    "Traitee": false,
    "Ecartee": false
+  }
+ ],
+ "Arguments": [
+  {
+   "id": 1,
+   "Proposition": 8,
+   "Sens": "Pour",
+   "Texte": "Un vrai temps pour avancer sur les dossiers de fond.",
+   "Auteur": "Camille Martin",
+   "Etat": "Affiché",
+   "Partage": 0,
+   "Depose_par": "camille.martin@exemple.fr",
+   "Depose_le": "J-6"
+  },
+  {
+   "id": 2,
+   "Proposition": 8,
+   "Sens": "Point d'attention",
+   "Texte": "Comment faire pour les services qui reçoivent du public ce jour-là ?",
+   "Auteur": "Eden Michel",
+   "Etat": "Affiché",
+   "Partage": 0,
+   "Depose_par": "eden.michel@exemple.fr",
+   "Depose_le": "J-5"
+  },
+  {
+   "id": 3,
+   "Proposition": 8,
+   "Sens": "Pour",
+   "Texte": "",
+   "Auteur": "Eden Michel",
+   "Etat": "Affiché",
+   "Partage": 1,
+   "Depose_par": "eden.michel@exemple.fr",
+   "Depose_le": "J-5"
+  },
+  {
+   "id": 4,
+   "Proposition": 8,
+   "Sens": "Pour",
+   "Texte": "",
+   "Auteur": "",
+   "Etat": "Affiché",
+   "Partage": 1,
+   "Depose_par": "noa.laurent@exemple.fr",
+   "Depose_le": "J-4"
+  },
+  {
+   "id": 5,
+   "Proposition": 8,
+   "Sens": "Point d'attention",
+   "Texte": "Choisir le même jour pour tout le monde, sinon rien ne change.",
+   "Auteur": "Noa Laurent",
+   "Etat": "À relire",
+   "Partage": 0,
+   "Depose_par": "noa.laurent@exemple.fr",
+   "Depose_le": "J-1"
   }
  ]
 }
